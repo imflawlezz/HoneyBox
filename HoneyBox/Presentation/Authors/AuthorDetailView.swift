@@ -8,18 +8,52 @@ struct AuthorDetailView: View {
     @State private var errorMessage: String?
     @State private var isLoading = false
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header
-                sources
-                albumsGrid
+        GeometryReader { geo in
+            let tile = GalleryGridMetrics.albumTileWidth(containerWidth: geo.size.width)
+            let columns = Array(
+                repeating: GridItem(.fixed(tile), spacing: GalleryGridMetrics.albumSpacing),
+                count: 2
+            )
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+                    sources
+                        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+
+                    if let albums = detail?.albums, !albums.isEmpty {
+                        Text("Albums")
+                            .font(.headline)
+                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+
+                        LazyVGrid(columns: columns, spacing: GalleryGridMetrics.albumSpacing) {
+                            ForEach(albums) { album in
+                                NavigationLink {
+                                    AlbumDetailView(env: env, albumId: album.id)
+                                } label: {
+                                    AlbumCoverTile(
+                                        coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
+                                        title: album.title,
+                                        subtitle: nil,
+                                        cardWidth: tile,
+                                        cornerRadius: GalleryGridMetrics.albumCorner,
+                                        showOverlayText: true
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+                        .padding(.bottom, 24)
+                    }
+                }
+                .padding(.top, 8)
             }
-            .padding(16)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
-        .navigationTitle(detail?.name ?? "Автор")
+        .navigationTitle(detail?.name ?? "Author")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
@@ -28,7 +62,7 @@ struct AuthorDetailView: View {
                 ProgressView()
             }
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert("Error", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
@@ -45,7 +79,7 @@ struct AuthorDetailView: View {
                 RemoteImageView(
                     url: env.api.absoluteURL(for: detail.avatarUrl),
                     kind: .avatar,
-                    maxPixelSize: 240
+                    maxPointSize: 88
                 )
                 .frame(width: 88, height: 88)
                 .clipShape(Circle())
@@ -77,7 +111,7 @@ struct AuthorDetailView: View {
     private var sources: some View {
         if let sources = detail?.sources, !sources.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Ссылки")
+                Text("Links")
                     .font(.headline)
                 ForEach(sources) { source in
                     if let urlString = source.url, let url = URL(string: urlString) {
@@ -89,40 +123,6 @@ struct AuthorDetailView: View {
                         Text("\(source.platform): \(source.handle)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var albumsGrid: some View {
-        if let albums = detail?.albums {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Альбомы")
-                    .font(.headline)
-                LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(albums) { album in
-                        NavigationLink {
-                            AlbumDetailView(env: env, albumId: album.id)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                RemoteImageView(
-                                    url: env.api.absoluteURL(for: album.coverThumbUrl),
-                                    kind: .thumb,
-                                    maxPixelSize: 500
-                                )
-                                .aspectRatio(0.8, contentMode: .fill)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                Text(album.title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(2)
-                                    .foregroundStyle(.primary)
-                            }
-                        }
-                        .buttonStyle(.plain)
                     }
                 }
             }

@@ -14,25 +14,25 @@ struct ServerSetupView: View {
             Section {
                 Text(
                     isFirstRun
-                    ? "Добавьте адреса HoneyBase в порядке приоритета. Приложение сначала проверит LAN, затем Tailscale."
-                    : "Кандидаты проверяются сверху вниз через GET /api/health."
+                    ? "Add HoneyBase URLs in priority order. LAN is tried first, then Tailscale."
+                    : "Candidates are probed top-down via GET /api/health."
                 )
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             }
 
-            Section("Адреса сервера (по одному на строку)") {
+            Section("Server URLs") {
                 TextEditor(text: $urlsText)
                     .font(.body.monospaced())
                     .frame(minHeight: 120)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                Text("Подсказки: \(ServerURLStore.placeholderHints.joined(separator: ", "))")
+                Text(ServerURLStore.placeholderHints.joined(separator: "\n"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
 
-            Section("Ручной override (опционально)") {
+            Section("Manual Override") {
                 TextField("http://…", text: $overrideText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -40,32 +40,28 @@ struct ServerSetupView: View {
             }
 
             Section {
-                Button {
-                    save()
-                } label: {
-                    Text("Сохранить")
-                }
+                Button("Save") { save() }
                 Button {
                     Task { await testConnection() }
                 } label: {
                     if isTesting {
                         ProgressView()
                     } else {
-                        Text("Проверить соединение")
+                        Text("Test Connection")
                     }
                 }
                 .disabled(isTesting)
             }
 
             if let statusMessage {
-                Section("Статус") {
+                Section("Status") {
                     Text(statusMessage)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
         }
-        .navigationTitle(isFirstRun ? "Сервер HoneyBase" : "Адреса сервера")
+        .navigationTitle(isFirstRun ? "HoneyBase Server" : "Server URLs")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             urlsText = env.urlStore.candidateURLs.joined(separator: "\n")
@@ -79,7 +75,7 @@ struct ServerSetupView: View {
             .map(String.init)
         env.urlStore.setCandidateURLs(lines)
         env.urlStore.setManualOverride(overrideText.isEmpty ? nil : overrideText)
-        statusMessage = "Сохранено. Запустите проверку соединения."
+        statusMessage = "Saved"
     }
 
     private func testConnection() async {
@@ -91,7 +87,7 @@ struct ServerSetupView: View {
             let version = state.health?.version ?? "?"
             statusMessage = "OK · \(state.mode.displayName) · \(base.absoluteString) · v\(version)"
         } else {
-            statusMessage = state.lastError ?? "Не удалось подключиться."
+            statusMessage = state.lastError ?? "Unreachable"
         }
     }
 }

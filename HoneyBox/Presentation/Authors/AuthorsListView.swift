@@ -25,7 +25,7 @@ struct AuthorsListView: View {
                         RemoteImageView(
                             url: env.api.absoluteURL(for: author.avatarUrl),
                             kind: .avatar,
-                            maxPixelSize: 160
+                            maxPointSize: 52
                         )
                         .frame(width: 52, height: 52)
                         .clipShape(Circle())
@@ -35,20 +35,14 @@ struct AuthorsListView: View {
                                 .font(.body.weight(.semibold))
                             HStack(spacing: 8) {
                                 if let albums = author.albumCount {
-                                    Text("\(albums) альб.")
+                                    Text("\(albums) albums")
                                 }
                                 if let media = author.mediaCount {
-                                    Text("\(media) медиа")
+                                    Text("\(media) media")
                                 }
                             }
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            if let bio = author.bio, !bio.isEmpty {
-                                Text(bio)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -56,15 +50,15 @@ struct AuthorsListView: View {
             }
         }
         .listStyle(.plain)
-        .navigationTitle("Авторы")
-        .searchable(text: $query, prompt: "Имя автора")
+        .navigationTitle("Authors")
+        .searchable(text: $query, prompt: "Author")
         .refreshable { await load() }
         .task { await load() }
         .overlay {
             if isLoading && authors.isEmpty {
                 ProgressView()
             } else if authors.isEmpty, let errorMessage {
-                EmptyStateView(title: "Нет авторов", message: errorMessage)
+                EmptyStateView(title: "No Authors", message: errorMessage)
             }
         }
     }

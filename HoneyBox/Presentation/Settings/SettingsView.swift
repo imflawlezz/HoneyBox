@@ -14,9 +14,8 @@ struct SettingsView: View {
             connectionSection
             cacheSection
             securitySection
-            aboutSection
         }
-        .navigationTitle("Настройки")
+        .navigationTitle("Settings")
         .task { await refreshDiskUsage() }
         .onChange(of: env.urlStore.diskCacheLimitBytes) { _, newValue in
             Task {
@@ -27,19 +26,19 @@ struct SettingsView: View {
     }
 
     private var connectionSection: some View {
-        Section("Сервер") {
-            LabeledContent("Режим", value: env.connection.state.mode.displayName)
+        Section("Server") {
+            LabeledContent("Mode", value: env.connection.state.mode.displayName)
             if let base = env.connection.state.baseURL {
-                LabeledContent("Активный URL") {
+                LabeledContent("URL") {
                     Text(base.absoluteString)
                         .font(.footnote.monospaced())
                         .textSelection(.enabled)
                 }
             }
             if let health = env.connection.state.health {
-                LabeledContent("Версия", value: health.version)
-                LabeledContent("Альбомы", value: "\(health.counts.albums)")
-                LabeledContent("Медиа", value: "\(health.counts.media)")
+                LabeledContent("Version", value: health.version)
+                LabeledContent("Albums", value: "\(health.counts.albums)")
+                LabeledContent("Media", value: "\(health.counts.media)")
             }
             if let err = env.connection.state.lastError {
                 Text(err)
@@ -47,7 +46,7 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
 
-            NavigationLink("Изменить адреса…") {
+            NavigationLink("Edit URLs") {
                 ServerSetupView(env: env, isFirstRun: false)
             }
 
@@ -61,17 +60,17 @@ struct SettingsView: View {
                 if isProbing {
                     ProgressView()
                 } else {
-                    Text("Перепроверить соединение")
+                    Text("Test Connection")
                 }
             }
         }
     }
 
     private var cacheSection: some View {
-        Section("Кэш") {
-            LabeledContent("Занято", value: ByteCountFormatter.string(fromByteCount: diskUsage, countStyle: .file))
+        Section("Cache") {
+            LabeledContent("Used", value: ByteCountFormatter.string(fromByteCount: diskUsage, countStyle: .file))
 
-            Picker("Лимит диска", selection: Binding(
+            Picker("Limit", selection: Binding(
                 get: { env.urlStore.diskCacheLimitBytes },
                 set: { env.urlStore.setDiskCacheLimitBytes($0) }
             )) {
@@ -86,13 +85,13 @@ struct SettingsView: View {
                     await env.mediaCache.clearAll()
                     await refreshDiskUsage()
                     isClearing = false
-                    statusMessage = "Кэш очищен."
+                    statusMessage = "Cache cleared"
                 }
             } label: {
                 if isClearing {
                     ProgressView()
                 } else {
-                    Text("Очистить кэш")
+                    Text("Clear Cache")
                 }
             }
 
@@ -105,19 +104,8 @@ struct SettingsView: View {
     }
 
     private var securitySection: some View {
-        Section("Безопасность") {
-            Toggle("Face ID / код-пароль", isOn: $lock.appLockEnabled)
-        }
-    }
-
-    private var aboutSection: some View {
-        Section("О приложении") {
-            Text("HoneyBox — клиент просмотра для self-hosted HoneyBase. Импорт и метаданные управляются на сервере.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Text("Контракт API: docs/API.md и docs/openapi.json")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
+        Section("Security") {
+            Toggle("Face ID / Passcode", isOn: $lock.appLockEnabled)
         }
     }
 

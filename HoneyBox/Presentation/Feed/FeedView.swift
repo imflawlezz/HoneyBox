@@ -13,18 +13,18 @@ struct FeedView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let pageSize = geo.size
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, album in
                         FeedAlbumPage(
                             env: env,
-                            album: album,
+                            album: bindingAlbum(at: index),
                             isActive: index == currentIndex,
                             isMuted: $isMuted,
-                            onFavorite: { await toggleFavorite(albumID: album.id) },
-                            onOpenAlbum: {}
+                            onFavorite: { await toggleFavorite(albumID: album.id) }
                         )
-                        .frame(width: geo.size.width, height: geo.size.height)
+                        .frame(width: pageSize.width, height: pageSize.height)
                         .id(album.id)
                         .onAppear {
                             currentIndex = index
@@ -42,30 +42,23 @@ struct FeedView: View {
             .refreshable { await refresh() }
             .background(Color.black)
         }
-        .ignoresSafeArea(edges: .bottom)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isMuted.toggle()
-                } label: {
-                    Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                }
-            }
-        }
+        .background(Color.black)
+        .toolbar(.hidden, for: .navigationBar)
         .task {
-            if items.isEmpty {
-                await refresh()
-            }
+            if items.isEmpty { await refresh() }
         }
         .overlay {
             if isLoading && items.isEmpty {
                 ProgressView().tint(.white)
-            } else if items.isEmpty, let errorMessage {
-                EmptyStateView(title: "Фид недоступен", message: errorMessage, systemImage: "wifi.exclamationmark")
+            } else if items.isEmpty, errorMessage != nil {
+                EmptyStateView(title: "Feed unavailable", message: errorMessage ?? "", systemImage: "wifi.exclamationmark")
                     .foregroundStyle(.white)
             }
         }
+    }
+
+    private func bindingAlbum(at index: Int) -> AlbumDetail {
+        items[index]
     }
 
     private func refresh() async {

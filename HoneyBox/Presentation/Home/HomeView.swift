@@ -7,8 +7,9 @@ struct HomeView: View {
     @State private var isLoading = false
 
     private let sectionPadding: CGFloat = 16
-    private let cardWidth: CGFloat = 148
-    private let tileCorner: CGFloat = 20
+    private let rowSpacing: CGFloat = 12
+    private let cardWidth: CGFloat = GalleryGridMetrics.homeCardWidth
+    private let tileCorner: CGFloat = GalleryGridMetrics.albumCorner
 
     var body: some View {
         ScrollView {
@@ -17,23 +18,11 @@ struct HomeView: View {
                     statsRow(stats)
                 }
 
-                albumRow(
-                    title: "Недавние",
-                    items: home?.recentAlbums ?? [],
-                    emptyTitle: "Нет альбомов",
-                    emptyMessage: "Альбомы появятся после синхронизации на сервере."
-                )
-
-                albumRow(
-                    title: "Избранное",
-                    items: home?.favoriteAlbums ?? [],
-                    emptyTitle: "Нет избранного",
-                    emptyMessage: "Нажмите сердце на альбоме, чтобы добавить сюда."
-                )
-
+                albumRow(title: "Latest", items: home?.recentAlbums ?? [])
+                albumRow(title: "Favorites", items: home?.favoriteAlbums ?? [])
                 authorsRow(home?.authors ?? [])
             }
-            .padding(.horizontal, sectionPadding)
+            .padding(.top, 4)
             .padding(.bottom, 8)
         }
         .background(Color(.systemGroupedBackground))
@@ -55,10 +44,10 @@ struct HomeView: View {
         .task { await load(forceProbe: false) }
         .overlay {
             if isLoading && home == nil {
-                ProgressView("Загрузка…")
+                ProgressView()
             }
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert("Error", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
@@ -78,26 +67,35 @@ struct HomeView: View {
             case .offline: return .red
             }
         }()
-        return HStack(spacing: 4) {
+        return HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(mode.displayName)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .honeyGlass(.regular, in: .capsule)
+        .fixedSize()
+        .accessibilityLabel("Server \(mode.displayName)")
     }
 
     private func statsRow(_ stats: HomeStats) -> some View {
         HStack(spacing: 12) {
-            statChip("Авторы", stats.authors)
-            statChip("Альбомы", stats.albums)
-            statChip("Медиа", stats.media)
+            statChip("Authors", stats.authors)
+            statChip("Albums", stats.albums)
+            statChip("Media", stats.media)
         }
+        .padding(.horizontal, sectionPadding)
     }
 
     private func statChip(_ title: String, _ value: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(value)")
+            Text(value, format: .number.grouping(.automatic))
                 .font(.title2.weight(.semibold))
+                .monospacedDigit()
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -105,71 +103,48 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func albumRow(
-        title: String,
-        items: [AlbumCard],
-        emptyTitle: String,
-        emptyMessage: String
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func albumRow(title: String, items: [AlbumCard]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.title3.weight(.semibold))
+                .font(.title3.bold())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, sectionPadding)
 
             if items.isEmpty {
-                Text(emptyMessage)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Color.clear.frame(height: 1)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: rowSpacing) {
                         ForEach(items) { album in
                             NavigationLink {
                                 AlbumDetailView(env: env, albumId: album.id)
                             } label: {
-                                albumCard(album)
+                                AlbumCoverTile(
+                                    coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
+                                    title: album.title,
+                                    subtitle: album.author?.name,
+                                    cardWidth: cardWidth,
+                                    cornerRadius: tileCorner,
+                                    showOverlayText: true
+                                )
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.horizontal, sectionPadding)
                 }
             }
         }
     }
 
-    private func albumCard(_ album: AlbumCard) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            RemoteImageView(
-                url: env.api.absoluteURL(for: album.coverThumbUrl),
-                kind: .thumb,
-                maxPixelSize: 400
-            )
-            .frame(width: cardWidth, height: cardWidth * 1.25)
-            .clipShape(RoundedRectangle(cornerRadius: tileCorner, style: .continuous))
-
-            Text(album.title)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(2)
-                .foregroundStyle(.primary)
-            if let name = album.author?.name {
-                Text(name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .frame(width: cardWidth, alignment: .leading)
-    }
-
     private func authorsRow(_ authors: [AuthorSummary]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Авторы")
-                .font(.title3.weight(.semibold))
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Authors")
+                .font(.title3.bold())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, sectionPadding)
 
-            if authors.isEmpty {
-                Text("Авторы появятся после синхронизации.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
+            if !authors.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 16) {
                         ForEach(authors) { author in
@@ -180,7 +155,7 @@ struct HomeView: View {
                                     RemoteImageView(
                                         url: env.api.absoluteURL(for: author.avatarUrl),
                                         kind: .avatar,
-                                        maxPixelSize: 200
+                                        maxPointSize: 64
                                     )
                                     .frame(width: 64, height: 64)
                                     .clipShape(Circle())
@@ -188,11 +163,13 @@ struct HomeView: View {
                                         .font(.caption.weight(.medium))
                                         .lineLimit(1)
                                         .frame(width: 72)
+                                        .foregroundStyle(.primary)
                                 }
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(.horizontal, sectionPadding)
                 }
             }
         }

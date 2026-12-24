@@ -9,32 +9,28 @@ struct MainTabView: View {
 
     var body: some View {
         TabView {
-            NavigationStack {
-                HomeView(env: env)
-            }
-            .tabItem {
-                Label("Главная", systemImage: "house.fill")
-            }
-
-            NavigationStack {
-                FeedView(env: env)
-            }
-            .tabItem {
-                Label("Фид", systemImage: "play.square.stack.fill")
+            Tab("Home", systemImage: "house.fill") {
+                NavigationStack {
+                    HomeView(env: env)
+                }
             }
 
-            NavigationStack {
-                AuthorsListView(env: env)
-            }
-            .tabItem {
-                Label("Авторы", systemImage: "person.2.fill")
+            Tab("Feed", systemImage: "play.square.stack.fill") {
+                NavigationStack {
+                    FeedView(env: env)
+                }
             }
 
-            NavigationStack {
-                SearchView(env: env)
+            Tab("Authors", systemImage: "person.2.fill") {
+                NavigationStack {
+                    AuthorsListView(env: env)
+                }
             }
-            .tabItem {
-                Label("Поиск", systemImage: "magnifyingglass")
+
+            Tab("Search", systemImage: "magnifyingglass", role: .search) {
+                NavigationStack {
+                    SearchView(env: env)
+                }
             }
         }
         .tint(.accentColor)

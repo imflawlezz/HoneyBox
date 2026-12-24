@@ -6,56 +6,65 @@ struct CharacterDetailView: View {
     @State private var detail: CharacterDetail?
     @State private var errorMessage: String?
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let detail {
-                    Text(detail.name)
-                        .font(.largeTitle.weight(.bold))
-                    if let work = detail.work {
-                        NavigationLink {
-                            WorkDetailView(env: env, workId: work.id)
-                        } label: {
-                            Text(work.name)
-                                .font(.subheadline)
-                        }
-                    }
+        GeometryReader { geo in
+            let tile = GalleryGridMetrics.albumTileWidth(containerWidth: geo.size.width)
+            let columns = Array(
+                repeating: GridItem(.fixed(tile), spacing: GalleryGridMetrics.albumSpacing),
+                count: 2
+            )
 
-                    if let albums = detail.albums, !albums.isEmpty {
-                        Text("Альбомы").font(.headline)
-                        LazyVGrid(columns: columns, spacing: 12) {
-                            ForEach(albums) { album in
-                                NavigationLink {
-                                    AlbumDetailView(env: env, albumId: album.id)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        RemoteImageView(
-                                            url: env.api.absoluteURL(for: album.coverThumbUrl),
-                                            kind: .thumb,
-                                            maxPixelSize: 500
-                                        )
-                                        .aspectRatio(0.8, contentMode: .fill)
-                                        .clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                        Text(album.title)
-                                            .font(.caption.weight(.medium))
-                                            .lineLimit(2)
-                                            .foregroundStyle(.primary)
-                                    }
-                                }
-                                .buttonStyle(.plain)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let detail {
+                        Text(detail.name)
+                            .font(.largeTitle.weight(.bold))
+                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+
+                        if let work = detail.work {
+                            NavigationLink {
+                                WorkDetailView(env: env, workId: work.id)
+                            } label: {
+                                Text(work.name)
+                                    .font(.subheadline)
                             }
+                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+                        }
+
+                        if let albums = detail.albums, !albums.isEmpty {
+                            Text("Albums")
+                                .font(.headline)
+                                .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+
+                            LazyVGrid(columns: columns, spacing: GalleryGridMetrics.albumSpacing) {
+                                ForEach(albums) { album in
+                                    NavigationLink {
+                                        AlbumDetailView(env: env, albumId: album.id)
+                                    } label: {
+                                        AlbumCoverTile(
+                                            coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
+                                            title: album.title,
+                                            subtitle: album.author?.name,
+                                            cardWidth: tile,
+                                            cornerRadius: GalleryGridMetrics.albumCorner,
+                                            showOverlayText: true
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+                            .padding(.bottom, 24)
                         }
                     }
                 }
+                .padding(.top, 8)
             }
-            .padding(16)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .alert("Ошибка", isPresented: Binding(
+        .alert("Error", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {

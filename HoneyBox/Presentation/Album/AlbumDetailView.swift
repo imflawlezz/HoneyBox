@@ -10,47 +10,43 @@ struct AlbumDetailView: View {
     @State private var viewerIndex: Int?
     @State private var isFavorite = false
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4),
-    ]
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let album {
-                    header(album)
-                    LazyVGrid(columns: columns, spacing: 4) {
-                        ForEach(Array(album.mediaItems.enumerated()), id: \.element.id) { index, media in
-                            Button {
-                                viewerIndex = index
-                            } label: {
-                                ZStack(alignment: .bottomTrailing) {
-                                    RemoteImageView(
-                                        url: env.api.absoluteURL(for: media.thumbUrl),
-                                        kind: .thumb,
-                                        maxPixelSize: 400
-                                    )
-                                    .aspectRatio(1, contentMode: .fill)
-                                    .clipped()
+        GeometryReader { geo in
+            let tile = GalleryGridMetrics.mediaTileWidth(containerWidth: geo.size.width)
+            let columns = Array(
+                repeating: GridItem(.fixed(tile), spacing: GalleryGridMetrics.mediaSpacing),
+                count: 3
+            )
 
-                                    if media.isVideo {
-                                        Image(systemName: "play.circle.fill")
-                                            .symbolRenderingMode(.hierarchical)
-                                            .foregroundStyle(.white)
-                                            .padding(6)
-                                    }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let album {
+                        header(album)
+                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+
+                        LazyVGrid(columns: columns, spacing: GalleryGridMetrics.mediaSpacing) {
+                            ForEach(Array(album.mediaItems.enumerated()), id: \.element.id) { index, media in
+                                Button {
+                                    viewerIndex = index
+                                } label: {
+                                    MediaThumbCell(
+                                        url: env.api.absoluteURL(for: media.thumbUrl),
+                                        isVideo: media.isVideo,
+                                        tile: tile
+                                    )
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+                        .padding(.bottom, 24)
                     }
                 }
+                .padding(.top, 6)
             }
-            .padding(.bottom, 24)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
-        .navigationTitle(album?.title ?? "Альбом")
+        .navigationTitle(album?.title ?? "Album")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -65,9 +61,7 @@ struct AlbumDetailView: View {
         .task { await load() }
         .refreshable { await load() }
         .fullScreenCover(item: Binding(
-            get: {
-                viewerIndex.map { MediaViewerLaunch(index: $0) }
-            },
+            get: { viewerIndex.map { MediaViewerLaunch(index: $0) } },
             set: { viewerIndex = $0?.index }
         )) { launch in
             if let album {
@@ -85,7 +79,7 @@ struct AlbumDetailView: View {
                 ProgressView()
             }
         }
-        .alert("Ошибка", isPresented: Binding(
+        .alert("Error", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
@@ -105,7 +99,7 @@ struct AlbumDetailView: View {
                         RemoteImageView(
                             url: env.api.absoluteURL(for: author.avatarUrl),
                             kind: .avatar,
-                            maxPixelSize: 120
+                            maxPointSize: 36
                         )
                         .frame(width: 36, height: 36)
                         .clipShape(Circle())
@@ -115,14 +109,18 @@ struct AlbumDetailView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if let date = album.releaseDate {
+
+            let title = album.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let date = album.releaseDate?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let date, !date.isEmpty, date != title {
                 Text(date)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
             if let characters = album.characters, !characters.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
+                    HStack(spacing: 8) {
                         ForEach(characters) { character in
                             NavigationLink {
                                 CharacterDetailView(env: env, characterId: character.id)
@@ -131,7 +129,7 @@ struct AlbumDetailView: View {
                                     .font(.caption)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(Color(.secondarySystemFill), in: Capsule())
+                                    .honeyGlass(.regular, in: .capsule)
                             }
                             .buttonStyle(.plain)
                         }
@@ -139,7 +137,6 @@ struct AlbumDetailView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
     }
 
     private func load() async {

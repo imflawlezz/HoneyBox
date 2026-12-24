@@ -11,6 +11,9 @@ enum MediaCacheKind: String, Sendable {
 actor MediaCache {
     static let shared = MediaCache()
 
+    /// Bump when decode strategy changes so stale soft thumbs are discarded.
+    static let diskCacheVersion = "v2-retina1080"
+
     private let memory = NSCache<NSString, UIImage>()
     private let fileManager = FileManager.default
     private let rootURL: URL
@@ -28,10 +31,16 @@ actor MediaCache {
             self.rootURL = rootURL
         } else {
             let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            self.rootURL = caches.appendingPathComponent("HoneyBoxMediaCache", isDirectory: true)
+            self.rootURL = caches.appendingPathComponent(
+                "HoneyBoxMediaCache-\(Self.diskCacheVersion)",
+                isDirectory: true
+            )
+            // Drop previous unversioned cache folder if present.
+            let legacy = caches.appendingPathComponent("HoneyBoxMediaCache", isDirectory: true)
+            try? fileManager.removeItem(at: legacy)
         }
-        memory.totalCostLimit = 80 * 1024 * 1024
-        memory.countLimit = 400
+        memory.totalCostLimit = 120 * 1024 * 1024
+        memory.countLimit = 500
         try? fileManager.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
     }
 
@@ -143,7 +152,7 @@ actor MediaCache {
     }
 
     private func cacheKey(for url: URL, kind: MediaCacheKind) -> String {
-        let raw = "\(kind.rawValue)|\(url.absoluteString)"
+        let raw = "\(Self.diskCacheVersion)|\(kind.rawValue)|\(url.absoluteString)"
         return raw.data(using: .utf8)!.base64EncodedString()
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "+", with: "-")

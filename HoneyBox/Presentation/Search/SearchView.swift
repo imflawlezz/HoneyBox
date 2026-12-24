@@ -4,109 +4,45 @@ struct SearchView: View {
     @ObservedObject var env: AppEnvironment
     @State private var query = ""
     @State private var results: SearchResponse?
-    @State private var works: [WorkSummary] = []
-    @State private var characters: [CharacterSummary] = []
     @State private var isSearching = false
     @State private var errorMessage: String?
-    @State private var browseMode: BrowseMode = .works
 
-    private enum BrowseMode: String, CaseIterable, Identifiable {
-        case works = "Серии"
-        case characters = "Персонажи"
-        var id: String { rawValue }
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
-        List {
-            if let results, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                searchResults(results)
+        Group {
+            if trimmedQuery.isEmpty {
+                ContentUnavailableView("Search", systemImage: "magnifyingglass")
+            } else if let results {
+                List {
+                    categorizedResults(results)
+                }
+                .listStyle(.insetGrouped)
+            } else if isSearching {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                browseSection
+                ContentUnavailableView("Search", systemImage: "magnifyingglass")
             }
         }
-        .navigationTitle("Поиск")
-        .searchable(text: $query, prompt: "Авторы, альбомы, серии…")
+        .navigationTitle("Search")
+        .searchable(text: $query, prompt: "Galleries, authors, characters…")
         .onChange(of: query) { _, newValue in
             Task { await search(newValue) }
         }
-        .task {
-            await loadBrowse()
-        }
-        .refreshable {
-            await loadBrowse()
-            if !query.isEmpty { await search(query) }
-        }
     }
 
     @ViewBuilder
-    private var browseSection: some View {
-        Section {
-            Picker("Browse", selection: $browseMode) {
-                ForEach(BrowseMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-        }
-
-        if browseMode == .works {
-            Section("Серии / работы") {
-                ForEach(works) { work in
-                    NavigationLink {
-                        WorkDetailView(env: env, workId: work.id)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(work.name)
-                            HStack {
-                                if let c = work.characterCount { Text("\(c) перс.") }
-                                if let a = work.albumCount { Text("\(a) альб.") }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-        } else {
-            Section("Персонажи") {
-                ForEach(characters) { character in
-                    NavigationLink {
-                        CharacterDetailView(env: env, characterId: character.id)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(character.name)
-                            if let work = character.work?.name {
-                                Text(work)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func searchResults(_ results: SearchResponse) -> some View {
-        if !results.authors.isEmpty {
-            Section("Авторы") {
-                ForEach(results.authors) { author in
-                    NavigationLink {
-                        AuthorDetailView(env: env, authorId: author.id)
-                    } label: {
-                        Text(author.name)
-                    }
-                }
-            }
-        }
+    private func categorizedResults(_ results: SearchResponse) -> some View {
         if !results.albums.isEmpty {
-            Section("Альбомы") {
+            Section("Galleries") {
                 ForEach(results.albums) { album in
                     NavigationLink {
                         AlbumDetailView(env: env, albumId: album.id)
                     } label: {
-                        VStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(album.title)
                             if let name = album.author?.name {
                                 Text(name).font(.caption).foregroundStyle(.secondary)
@@ -116,8 +52,35 @@ struct SearchView: View {
                 }
             }
         }
+        if !results.authors.isEmpty {
+            Section("Authors") {
+                ForEach(results.authors) { author in
+                    NavigationLink {
+                        AuthorDetailView(env: env, authorId: author.id)
+                    } label: {
+                        Text(author.name)
+                    }
+                }
+            }
+        }
+        if !results.characters.isEmpty {
+            Section("Characters") {
+                ForEach(results.characters) { character in
+                    NavigationLink {
+                        CharacterDetailView(env: env, characterId: character.id)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(character.name)
+                            if let work = character.work?.name {
+                                Text(work).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if !results.works.isEmpty {
-            Section("Серии") {
+            Section("Works") {
                 ForEach(results.works) { work in
                     NavigationLink {
                         WorkDetailView(env: env, workId: work.id)
@@ -127,22 +90,9 @@ struct SearchView: View {
                 }
             }
         }
-        if !results.characters.isEmpty {
-            Section("Персонажи") {
-                ForEach(results.characters) { character in
-                    NavigationLink {
-                        CharacterDetailView(env: env, characterId: character.id)
-                    } label: {
-                        Text(character.name)
-                    }
-                }
-            }
-        }
-        if results.authors.isEmpty && results.albums.isEmpty && results.works.isEmpty && results.characters.isEmpty {
-            Section {
-                Text("Ничего не найдено")
-                    .foregroundStyle(.secondary)
-            }
+        if results.albums.isEmpty && results.authors.isEmpty && results.characters.isEmpty && results.works.isEmpty {
+            ContentUnavailableView("No Results", systemImage: "magnifyingglass")
+                .listRowBackground(Color.clear)
         }
     }
 
@@ -155,22 +105,11 @@ struct SearchView: View {
         isSearching = true
         defer { isSearching = false }
         do {
-            results = try await env.api.search(query: q)
-            errorMessage = nil
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func loadBrowse() async {
-        do {
             if env.connection.state.baseURL == nil {
                 await env.connection.probeNow(reason: "search")
             }
-            async let w = env.api.works()
-            async let c = env.api.characters()
-            works = try await w
-            characters = try await c
+            results = try await env.api.search(query: q)
+            errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
         }
