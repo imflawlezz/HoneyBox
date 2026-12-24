@@ -176,6 +176,7 @@ struct AuthorDetailView: View {
         do {
             detail = try await env.api.author(id: authorId)
         } catch {
+            if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
         }
     }

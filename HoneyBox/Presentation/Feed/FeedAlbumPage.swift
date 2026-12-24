@@ -98,6 +98,9 @@ struct FeedAlbumPage: View {
         .background(Color.black)
         .clipped()
         .contentShape(Rectangle())
+        .onChange(of: album.id) { _, _ in
+            pageIndex = 0
+        }
     }
 
     // MARK: - Chrome (safe-area constrained)
@@ -281,7 +284,7 @@ struct FeedAlbumPage: View {
                     RemoteImageView(
                         url: blurURL,
                         kind: media.thumbUrl != nil ? .thumb : .full,
-                        maxPointSize: 520,
+                        maxPointSize: 240,
                         contentMode: .fill
                     )
                 } else {

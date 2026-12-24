@@ -148,6 +148,7 @@ struct AlbumDetailView: View {
             isFavorite = loaded.isFavorite ?? false
             await env.recordAlbumViewOnce(albumId: albumId)
         } catch {
+            if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -158,6 +159,7 @@ struct AlbumDetailView: View {
             isFavorite = result.isFavorite
             album?.isFavorite = result.isFavorite
         } catch {
+            if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
         }
     }

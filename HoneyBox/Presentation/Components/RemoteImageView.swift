@@ -40,13 +40,15 @@ struct RemoteImageView: View {
                 }
             }
         }
+        // `url` already encodes the active base host; when LAN ↔ Tailscale flips,
+        // absolute URLs change and this task reloads (clearing a prior failure).
         .task(id: taskID) {
             await load()
         }
     }
 
     private var taskID: String {
-        "\(url?.absoluteString ?? "nil")|\(kind.rawValue)|\(Int(decodeMaxPixelSize))"
+        "\(url?.absoluteString ?? "nil")|\(kind.rawValue)|\(MediaCache.bucketedPixelSize(decodeMaxPixelSize))"
     }
 
     private func load() async {
@@ -63,6 +65,7 @@ struct RemoteImageView: View {
                 maxPixelSize: decodeMaxPixelSize
             )
         } catch {
+            if TaskCancellation.isCancellation(error) { return }
             failed = true
         }
     }

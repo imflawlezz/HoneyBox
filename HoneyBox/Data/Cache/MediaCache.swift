@@ -11,19 +11,21 @@ enum MediaCacheKind: String, Sendable {
 actor MediaCache {
     static let shared = MediaCache()
 
-    /// Bump when decode strategy changes so stale soft thumbs are discarded.
-    static let diskCacheVersion = "v2-retina1080"
+    /// Bump when decode strategy / keying changes so stale soft thumbs are discarded.
+    static let diskCacheVersion = "v3-retina-sizebucket"
 
     private let memory = NSCache<NSString, UIImage>()
     private let fileManager = FileManager.default
     private let rootURL: URL
     private var limitBytes: Int64
     private var ioSession: URLSession
+    /// Coalesce concurrent downloads for the same remote URL.
+    private var inflightDownloads: [String: Task<Data, Error>] = [:]
 
     init(
         limitBytes: Int64 = ServerURLStore.defaultDiskCacheLimitBytes,
         rootURL: URL? = nil,
-        session: URLSession = .shared
+        session: URLSession = HoneyBoxURLSessionFactory.makeMediaSession()
     ) {
         self.limitBytes = limitBytes
         self.ioSession = session
@@ -35,9 +37,11 @@ actor MediaCache {
                 "HoneyBoxMediaCache-\(Self.diskCacheVersion)",
                 isDirectory: true
             )
-            // Drop previous unversioned cache folder if present.
-            let legacy = caches.appendingPathComponent("HoneyBoxMediaCache", isDirectory: true)
-            try? fileManager.removeItem(at: legacy)
+            // Drop previous unversioned / older cache folders if present.
+            for legacyName in ["HoneyBoxMediaCache", "HoneyBoxMediaCache-v2-retina1080"] {
+                let legacy = caches.appendingPathComponent(legacyName, isDirectory: true)
+                try? fileManager.removeItem(at: legacy)
+            }
         }
         memory.totalCostLimit = 120 * 1024 * 1024
         memory.countLimit = 500
@@ -67,6 +71,10 @@ actor MediaCache {
 
     func clearAll() {
         memory.removeAllObjects()
+        for (_, task) in inflightDownloads {
+            task.cancel()
+        }
+        inflightDownloads.removeAll()
         try? fileManager.removeItem(at: rootURL)
         try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
     }
@@ -76,32 +84,50 @@ actor MediaCache {
         kind: MediaCacheKind,
         maxPixelSize: CGFloat
     ) async throws -> UIImage {
-        let key = cacheKey(for: url, kind: kind)
-        if let cached = memory.object(forKey: key as NSString) {
+        let memKey = memoryCacheKey(for: url, kind: kind, maxPixelSize: maxPixelSize)
+        if let cached = memory.object(forKey: memKey as NSString) {
             return cached
         }
 
-        let fileURL = diskURL(forKey: key)
+        let diskKey = diskCacheKey(for: url, kind: kind)
+        let fileURL = diskURL(forKey: diskKey)
         if let data = try? Data(contentsOf: fileURL),
            let image = ImageDecoder.downsample(data: data, maxPixelSize: maxPixelSize) {
             touch(fileURL)
-            memory.setObject(image, forKey: key as NSString, cost: ImageDecoder.memoryCost(for: image))
+            memory.setObject(image, forKey: memKey as NSString, cost: ImageDecoder.memoryCost(for: image))
             return image
         }
 
-        let (data, response) = try await ioSession.data(from: url)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw URLError(.badServerResponse)
-        }
+        let data = try await downloadData(from: url)
         guard let image = ImageDecoder.downsample(data: data, maxPixelSize: maxPixelSize) else {
             throw URLError(.cannotDecodeContentData)
         }
 
         try? data.write(to: fileURL, options: .atomic)
         touch(fileURL)
-        memory.setObject(image, forKey: key as NSString, cost: ImageDecoder.memoryCost(for: image))
+        memory.setObject(image, forKey: memKey as NSString, cost: ImageDecoder.memoryCost(for: image))
         enforceDiskLimit()
         return image
+    }
+
+    // MARK: - Downloads
+
+    private func downloadData(from url: URL) async throws -> Data {
+        let key = url.absoluteString
+        if let existing = inflightDownloads[key] {
+            return try await existing.value
+        }
+
+        let task = Task<Data, Error> {
+            let (data, response) = try await ioSession.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw URLError(.badServerResponse)
+            }
+            return data
+        }
+        inflightDownloads[key] = task
+        defer { inflightDownloads[key] = nil }
+        return try await task.value
     }
 
     // MARK: - Disk LRU
@@ -124,6 +150,14 @@ actor MediaCache {
             remaining -= entry.size
         }
         return toDelete
+    }
+
+    /// Buckets decode size so tiny differences do not explode memory keys,
+    /// while blur vs full still stay distinct.
+    nonisolated static func bucketedPixelSize(_ maxPixelSize: CGFloat) -> Int {
+        let raw = max(maxPixelSize, 1)
+        let bucket = Int((raw / 64.0).rounded(.up) * 64.0)
+        return max(bucket, 64)
     }
 
     private func enforceDiskLimit() {
@@ -151,9 +185,17 @@ actor MediaCache {
         }
     }
 
-    private func cacheKey(for url: URL, kind: MediaCacheKind) -> String {
-        let raw = "\(Self.diskCacheVersion)|\(kind.rawValue)|\(url.absoluteString)"
-        return raw.data(using: .utf8)!.base64EncodedString()
+    private func diskCacheKey(for url: URL, kind: MediaCacheKind) -> String {
+        encodeKey("\(Self.diskCacheVersion)|disk|\(kind.rawValue)|\(url.absoluteString)")
+    }
+
+    private func memoryCacheKey(for url: URL, kind: MediaCacheKind, maxPixelSize: CGFloat) -> String {
+        let bucket = Self.bucketedPixelSize(maxPixelSize)
+        return "\(Self.diskCacheVersion)|mem|\(kind.rawValue)|\(bucket)|\(url.absoluteString)"
+    }
+
+    private func encodeKey(_ raw: String) -> String {
+        raw.data(using: .utf8)!.base64EncodedString()
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "+", with: "-")
     }

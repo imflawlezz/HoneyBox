@@ -29,7 +29,10 @@ final class HoneyBaseAPIClient {
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
-    init(connection: ServerConnectionManager, session: URLSession = .shared) {
+    init(
+        connection: ServerConnectionManager,
+        session: URLSession = HoneyBoxURLSessionFactory.makeAPISession()
+    ) {
         self.connection = connection
         self.session = session
         let decoder = JSONDecoder()
@@ -138,26 +141,45 @@ final class HoneyBaseAPIClient {
     }
 
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
-        let url = try makeURL(path, query: query)
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        return try await send(request)
+        try await withTransportRetry {
+            let url = try makeURL(path, query: query)
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            return try await send(request)
+        }
     }
 
     private func post<T: Decodable>(_ path: String) async throws -> T {
-        let url = try makeURL(path)
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        return try await send(request)
+        try await withTransportRetry {
+            let url = try makeURL(path)
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            return try await send(request)
+        }
     }
 
     private func post<T: Decodable, Body: Encodable>(_ path: String, body: Body) async throws -> T {
-        let url = try makeURL(path)
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try encoder.encode(body)
-        return try await send(request)
+        try await withTransportRetry {
+            let url = try makeURL(path)
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try encoder.encode(body)
+            return try await send(request)
+        }
+    }
+
+    /// On LAN/Tailscale transport failure, re-probe once and rebuild the URL against the new base.
+    private func withTransportRetry<T>(_ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch {
+            if TaskCancellation.isCancellation(error) { throw error }
+            guard NetworkRecovery.isTransportFailure(error) else { throw error }
+            _ = await connection.probeNow(reason: "api-transport-retry")
+            if Task.isCancelled { throw CancellationError() }
+            return try await body()
+        }
     }
 
     private func send<T: Decodable>(_ request: URLRequest) async throws -> T {

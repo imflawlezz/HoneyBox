@@ -118,6 +118,7 @@ struct CharacterDetailView: View {
         do {
             detail = try await env.api.character(id: characterId)
         } catch {
+            if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
         }
     }

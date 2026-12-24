@@ -6,6 +6,7 @@ struct SearchView: View {
     @State private var results: SearchResponse?
     @State private var isSearching = false
     @State private var errorMessage: String?
+    @State private var searchTask: Task<Void, Never>?
 
     @State private var browseAuthors: [AuthorSummary] = []
     @State private var browseWorks: [WorkSummary] = []
@@ -19,6 +20,12 @@ struct SearchView: View {
         Group {
             if trimmedQuery.isEmpty {
                 browseContent
+            } else if let errorMessage, results == nil, !isSearching {
+                ContentUnavailableView(
+                    "Search Failed",
+                    systemImage: "wifi.exclamationmark",
+                    description: Text(errorMessage)
+                )
             } else if isSearching && results == nil {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -32,7 +39,11 @@ struct SearchView: View {
         .navigationTitle("Search")
         .searchable(text: $query, prompt: "Galleries, authors, characters…")
         .onChange(of: query) { _, newValue in
-            Task { await search(newValue) }
+            scheduleSearch(newValue)
+        }
+        .onDisappear {
+            searchTask?.cancel()
+            searchTask = nil
         }
         .task { await loadBrowse() }
     }
@@ -298,23 +309,49 @@ struct SearchView: View {
         }
     }
 
-    private func search(_ raw: String) async {
+    private func scheduleSearch(_ raw: String) {
+        searchTask?.cancel()
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard q.count >= 1 else {
             results = nil
+            errorMessage = nil
+            isSearching = false
             return
         }
+
+        searchTask = Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            await performSearch(q)
+        }
+    }
+
+    private func performSearch(_ q: String) async {
         isSearching = true
-        defer { isSearching = false }
+        errorMessage = nil
+        defer {
+            if !Task.isCancelled {
+                isSearching = false
+            }
+        }
         do {
             if env.connection.state.baseURL == nil {
                 await env.connection.probeNow(reason: "search")
+                guard !Task.isCancelled else { return }
             }
-            results = try await env.api.search(query: q)
+            let response = try await env.api.search(query: q)
+            guard !Task.isCancelled else { return }
+            // Drop stale responses if the user kept typing.
+            let current = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard current == q else { return }
+            results = response
             errorMessage = nil
         } catch {
             if TaskCancellation.isCancellation(error) { return }
+            let current = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard current == q else { return }
             errorMessage = error.localizedDescription
+            results = nil
         }
     }
 }

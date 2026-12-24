@@ -122,6 +122,7 @@ struct WorkDetailView: View {
         do {
             detail = try await env.api.work(id: workId)
         } catch {
+            if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
         }
     }

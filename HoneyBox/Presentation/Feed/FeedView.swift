@@ -12,6 +12,11 @@ private struct FeedSafeAreaKey: PreferenceKey {
 
 struct FeedView: View {
     @ObservedObject var env: AppEnvironment
+    /// False when another tab is selected — pauses any active Feed video.
+    var isFeedTabActive: Bool = true
+    /// False when the app is backgrounded / inactive.
+    var isSceneActive: Bool = true
+
     @State private var items: [AlbumDetail] = []
     @State private var seed: Int?
     @State private var nextOffset = 0
@@ -22,6 +27,12 @@ struct FeedView: View {
     @State private var isMuted = true
     /// Measured outside `.ignoresSafeArea()` — never trust hosted SwiftUI safe areas.
     @State private var safeInsets = EdgeInsets()
+    /// Bumped on pull-to-refresh so pager hosts reset per-page horizontal index.
+    @State private var feedGeneration = 0
+
+    private var playbackAllowed: Bool {
+        isFeedTabActive && isSceneActive
+    }
 
     var body: some View {
         ZStack {
@@ -46,6 +57,7 @@ struct FeedView: View {
                 VerticalPagingScrollView(
                     pageCount: items.count,
                     currentIndex: $currentIndex,
+                    generation: feedGeneration,
                     safeInsets: safeInsets,
                     onIndexChange: { index in
                         guard items.indices.contains(index) else { return }
@@ -58,11 +70,12 @@ struct FeedView: View {
                     FeedAlbumPage(
                         env: env,
                         album: items[index],
-                        isActive: index == currentIndex,
+                        isActive: index == currentIndex && playbackAllowed,
                         isMuted: $isMuted,
                         safeInsets: safeInsets,
                         onFavorite: { await toggleFavorite(albumID: items[index].id) }
                     )
+                    .id("\(feedGeneration)-\(items[index].id)")
                 }
                 // Only the pager paints under Island / tab bar; chrome uses `safeInsets`.
                 .ignoresSafeArea()
@@ -92,6 +105,7 @@ struct FeedView: View {
         seed = nil
         nextOffset = 0
         hasMore = true
+        feedGeneration += 1
         await loadMore(reset: true)
     }
 
@@ -111,43 +125,25 @@ struct FeedView: View {
                 seed: seed
             )
             if Task.isCancelled { return }
-            seed = response.seed
-            nextOffset = response.nextOffset ?? ((reset ? 0 : nextOffset) + response.items.count)
-            hasMore = response.hasMore ?? !response.items.isEmpty
-            if reset {
-                items = response.items
-                currentIndex = 0
-            } else {
-                let existing = Set(items.map(\.id))
-                items.append(contentsOf: response.items.filter { !existing.contains($0.id) })
-            }
+            applyFeedResponse(response, reset: reset)
             errorMessage = nil
         } catch {
             if TaskCancellation.isCancellation(error) { return }
-            await env.connection.probeNow(reason: "feed-retry")
-            if Task.isCancelled { return }
-            do {
-                let response = try await env.api.feed(
-                    limit: 10,
-                    offset: reset ? 0 : nextOffset,
-                    seed: seed
-                )
-                if Task.isCancelled { return }
-                seed = response.seed
-                nextOffset = response.nextOffset ?? ((reset ? 0 : nextOffset) + response.items.count)
-                hasMore = response.hasMore ?? !response.items.isEmpty
-                if reset {
-                    items = response.items
-                    currentIndex = 0
-                } else {
-                    let existing = Set(items.map(\.id))
-                    items.append(contentsOf: response.items.filter { !existing.contains($0.id) })
-                }
-                errorMessage = nil
-            } catch {
-                if TaskCancellation.isCancellation(error) { return }
-                errorMessage = error.localizedDescription
-            }
+            // Transport retry is handled inside HoneyBaseAPIClient; surface remaining failures.
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func applyFeedResponse(_ response: FeedResponse, reset: Bool) {
+        seed = response.seed
+        nextOffset = response.nextOffset ?? ((reset ? 0 : nextOffset) + response.items.count)
+        hasMore = response.hasMore ?? !response.items.isEmpty
+        if reset {
+            items = response.items
+            currentIndex = 0
+        } else {
+            let existing = Set(items.map(\.id))
+            items.append(contentsOf: response.items.filter { !existing.contains($0.id) })
         }
     }
 

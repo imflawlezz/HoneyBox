@@ -148,17 +148,47 @@ struct MediaViewerView: View {
     private func prepareShare() async {
         guard let current, let url = env.api.absoluteURL(for: current.fileUrl) else { return }
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let ext = current.isVideo ? "mp4" : "jpg"
-            let temp = FileManager.default.temporaryDirectory
+            let session = HoneyBoxURLSessionFactory.makeMediaSession()
+            let (tempURL, response) = try await session.download(from: url)
+            let ext = Self.shareFileExtension(
+                url: url,
+                mimeType: (response as? HTTPURLResponse)?
+                    .value(forHTTPHeaderField: "Content-Type")
+                    ?? current.mimeType,
+                isVideo: current.isVideo
+            )
+            let dest = FileManager.default.temporaryDirectory
                 .appendingPathComponent("honeybox-share-\(current.id).\(ext)")
-            try data.write(to: temp, options: .atomic)
-            shareItems = [temp]
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.moveItem(at: tempURL, to: dest)
+            shareItems = [dest]
             showShare = true
         } catch {
+            if TaskCancellation.isCancellation(error) { return }
             shareItems = [url]
             showShare = true
         }
+    }
+
+    nonisolated static func shareFileExtension(url: URL, mimeType: String?, isVideo: Bool) -> String {
+        let pathExt = url.pathExtension.lowercased()
+        if !pathExt.isEmpty,
+           pathExt.count <= 5,
+           pathExt.allSatisfy({ $0.isLetter || $0.isNumber }) {
+            return pathExt
+        }
+        if let mimeType {
+            let mime = mimeType.lowercased()
+            if mime.contains("jpeg") || mime.contains("jpg") { return "jpg" }
+            if mime.contains("png") { return "png" }
+            if mime.contains("webp") { return "webp" }
+            if mime.contains("gif") { return "gif" }
+            if mime.contains("heic") { return "heic" }
+            if mime.contains("mp4") || mime.contains("mpeg4") { return "mp4" }
+            if mime.contains("quicktime") { return "mov" }
+            if mime.contains("webm") { return "webm" }
+        }
+        return isVideo ? "mp4" : "jpg"
     }
 }
 

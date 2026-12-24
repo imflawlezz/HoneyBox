@@ -1,33 +1,45 @@
 import SwiftUI
 
+private enum AppTab: Hashable {
+    case home
+    case feed
+    case authors
+    case search
+}
+
 struct MainTabView: View {
     @ObservedObject var env: AppEnvironment
     @EnvironmentObject private var lock: AppLockManager
     @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedTab: AppTab = .home
     @State private var keyboardVisible = false
     @State private var hasPromptedThisActiveCycle = false
 
     var body: some View {
-        TabView {
-            Tab("Home", systemImage: "house.fill") {
+        TabView(selection: $selectedTab) {
+            Tab("Home", systemImage: "house.fill", value: .home) {
                 NavigationStack {
                     HomeView(env: env)
                 }
             }
 
-            Tab("Feed", systemImage: "play.square.stack.fill") {
+            Tab("Feed", systemImage: "play.square.stack.fill", value: .feed) {
                 NavigationStack {
-                    FeedView(env: env)
+                    FeedView(
+                        env: env,
+                        isFeedTabActive: selectedTab == .feed,
+                        isSceneActive: scenePhase == .active
+                    )
                 }
             }
 
-            Tab("Authors", systemImage: "person.2.fill") {
+            Tab("Authors", systemImage: "person.2.fill", value: .authors) {
                 NavigationStack {
                     AuthorsListView(env: env)
                 }
             }
 
-            Tab("Search", systemImage: "magnifyingglass", role: .search) {
+            Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) {
                 NavigationStack {
                     SearchView(env: env)
                 }
