@@ -6,18 +6,24 @@ struct AuthorsListView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var query = ""
+    @State private var sortOption: AuthorSortOption = .name
 
-    private var filtered: [AuthorSummary] {
+    private var displayed: [AuthorSummary] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return authors }
-        return authors.filter {
-            $0.name.lowercased().contains(q) || $0.slug.lowercased().contains(q)
+        let base: [AuthorSummary]
+        if q.isEmpty {
+            base = authors
+        } else {
+            base = authors.filter {
+                $0.name.lowercased().contains(q) || $0.slug.lowercased().contains(q)
+            }
         }
+        return LibraryBrowsing.sortedAuthors(base, sort: sortOption)
     }
 
     var body: some View {
         List {
-            ForEach(filtered) { author in
+            ForEach(displayed) { author in
                 NavigationLink {
                     AuthorDetailView(env: env, authorId: author.id)
                 } label: {
@@ -35,14 +41,15 @@ struct AuthorsListView: View {
                                 .font(.body.weight(.semibold))
                             HStack(spacing: 8) {
                                 if let albums = author.albumCount {
-                                    Text("\(albums) albums")
+                                    Label("\(albums)", systemImage: "rectangle.stack")
                                 }
                                 if let media = author.mediaCount {
-                                    Text("\(media) media")
+                                    Label("\(media)", systemImage: "photo")
                                 }
                             }
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .labelStyle(.titleAndIcon)
                         }
                     }
                     .padding(.vertical, 4)
@@ -52,6 +59,21 @@ struct AuthorsListView: View {
         .listStyle(.plain)
         .navigationTitle("Authors")
         .searchable(text: $query, prompt: "Author")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort", selection: $sortOption) {
+                        ForEach(AuthorSortOption.allCases) { option in
+                            Label(option.title, systemImage: option.systemImage)
+                                .tag(option)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .accessibilityLabel("Sort")
+            }
+        }
         .refreshable { await load() }
         .task { await load() }
         .overlay {

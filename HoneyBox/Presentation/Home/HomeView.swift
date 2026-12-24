@@ -5,6 +5,7 @@ struct HomeView: View {
     @State private var home: HomeResponse?
     @State private var errorMessage: String?
     @State private var isLoading = false
+    @State private var isProbing = false
 
     private let sectionPadding: CGFloat = 16
     private let rowSpacing: CGFloat = 12
@@ -18,8 +19,8 @@ struct HomeView: View {
                     statsRow(stats)
                 }
 
-                albumRow(title: "Latest", items: home?.recentAlbums ?? [])
-                albumRow(title: "Favorites", items: home?.favoriteAlbums ?? [])
+                albumRow(title: "Latest", systemImage: "clock", items: home?.recentAlbums ?? [])
+                albumRow(title: "Favorites", systemImage: "heart.fill", items: home?.favoriteAlbums ?? [])
                 authorsRow(home?.authors ?? [])
             }
             .padding(.top, 4)
@@ -29,15 +30,16 @@ struct HomeView: View {
         .navigationTitle("HoneyBox")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                connectionBadge
-            }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarLeading) {
                 NavigationLink {
                     SettingsView(env: env)
                 } label: {
-                    Image(systemName: "slider.horizontal.2.square")
+                    Image(systemName: "gearshape")
                 }
+                .accessibilityLabel("Settings")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                connectionStatusButton
             }
         }
         .refreshable { await load() }
@@ -57,45 +59,64 @@ struct HomeView: View {
         }
     }
 
-    private var connectionBadge: some View {
+    /// Compact status control: colored dot only — tap to re-check.
+    private var connectionStatusButton: some View {
         let mode = env.connection.state.mode
         let color: Color = {
             switch mode {
             case .lan: return .green
-            case .tailscale: return .blue
+            case .tailscale: return .teal
             case .unknown: return .orange
             case .offline: return .red
             }
         }()
-        return HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(mode.displayName)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+
+        return Button {
+            Task {
+                isProbing = true
+                _ = await env.connection.probeNow(reason: "home-status")
+                isProbing = false
+            }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(color.opacity(0.22))
+                    .frame(width: 28, height: 28)
+                if isProbing {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 10, height: 10)
+                }
+            }
+            .honeyGlass(.regular, in: .circle)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .honeyGlass(.regular, in: .capsule)
-        .fixedSize()
+        .buttonStyle(.plain)
         .accessibilityLabel("Server \(mode.displayName)")
+        .accessibilityHint("Double tap to re-check connection")
     }
 
     private func statsRow(_ stats: HomeStats) -> some View {
         HStack(spacing: 12) {
-            statChip("Authors", stats.authors)
-            statChip("Albums", stats.albums)
-            statChip("Media", stats.media)
+            statChip("Authors", stats.authors, systemImage: "person.2.fill")
+            statChip("Albums", stats.albums, systemImage: "rectangle.stack.fill")
+            statChip("Media", stats.media, systemImage: "photo.fill")
         }
         .padding(.horizontal, sectionPadding)
     }
 
-    private func statChip(_ title: String, _ value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value, format: .number.grouping(.automatic))
-                .font(.title2.weight(.semibold))
-                .monospacedDigit()
+    private func statChip(_ title: String, _ value: Int, systemImage: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(value, format: .number.grouping(.automatic))
+                    .font(.title2.weight(.semibold))
+                    .monospacedDigit()
+            }
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -103,11 +124,12 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func albumRow(title: String, items: [AlbumCard]) -> some View {
+    private func albumRow(title: String, systemImage: String, items: [AlbumCard]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
+            Label(title, systemImage: systemImage)
                 .font(.title3.bold())
                 .foregroundStyle(.secondary)
+                .labelStyle(.titleAndIcon)
                 .padding(.horizontal, sectionPadding)
 
             if items.isEmpty {
@@ -139,9 +161,10 @@ struct HomeView: View {
 
     private func authorsRow(_ authors: [AuthorSummary]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Authors")
+            Label("Authors", systemImage: "person.2.fill")
                 .font(.title3.bold())
                 .foregroundStyle(.secondary)
+                .labelStyle(.titleAndIcon)
                 .padding(.horizontal, sectionPadding)
 
             if !authors.isEmpty {
@@ -175,9 +198,6 @@ struct HomeView: View {
         }
     }
 
-    /// Reloads home data. Never treats cancellation as a disconnect, never wipes
-    /// existing content on cancel, and only re-probes when there is no active URL
-    /// or a real transport error occurs.
     private func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -192,8 +212,6 @@ struct HomeView: View {
             errorMessage = nil
         } catch {
             if TaskCancellation.isCancellation(error) { return }
-
-            // Real failure: re-probe fallbacks once, then retry. Keep prior `home`.
             await env.connection.probeNow(reason: "home-retry")
             if Task.isCancelled { return }
             do {

@@ -5,6 +5,16 @@ struct CharacterDetailView: View {
     let characterId: Int
     @State private var detail: CharacterDetail?
     @State private var errorMessage: String?
+    @State private var sortOption: AlbumSortOption = .newest
+    @State private var filterOption: AlbumFilterOption = .all
+
+    private var displayedAlbums: [AlbumCard] {
+        LibraryBrowsing.sortedAlbums(
+            detail?.albums ?? [],
+            sort: sortOption,
+            filter: filterOption
+        )
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -25,19 +35,19 @@ struct CharacterDetailView: View {
                             NavigationLink {
                                 WorkDetailView(env: env, workId: work.id)
                             } label: {
-                                Text(work.name)
+                                Label(work.name, systemImage: "books.vertical")
                                     .font(.subheadline)
                             }
                             .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
                         }
 
-                        if let albums = detail.albums, !albums.isEmpty {
-                            Text("Albums")
+                        if !(detail.albums ?? []).isEmpty {
+                            Label("Albums", systemImage: "rectangle.stack.fill")
                                 .font(.headline)
                                 .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
 
                             LazyVGrid(columns: columns, spacing: GalleryGridMetrics.albumSpacing) {
-                                ForEach(albums) { album in
+                                ForEach(displayedAlbums) { album in
                                     NavigationLink {
                                         AlbumDetailView(env: env, albumId: album.id)
                                     } label: {
@@ -63,6 +73,7 @@ struct CharacterDetailView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { albumBrowsingToolbar }
         .task { await load() }
         .alert("Error", isPresented: Binding(
             get: { errorMessage != nil },
@@ -71,6 +82,35 @@ struct CharacterDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var albumBrowsingToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Menu {
+                Picker("Filter", selection: $filterOption) {
+                    ForEach(AlbumFilterOption.allCases) { option in
+                        Label(option.title, systemImage: option.systemImage)
+                            .tag(option)
+                    }
+                }
+            } label: {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+            }
+            .accessibilityLabel("Filter")
+
+            Menu {
+                Picker("Sort", selection: $sortOption) {
+                    ForEach(AlbumSortOption.allCases) { option in
+                        Label(option.title, systemImage: option.systemImage)
+                            .tag(option)
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+            .accessibilityLabel("Sort")
         }
     }
 
