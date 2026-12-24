@@ -143,7 +143,7 @@ final class ServerConnectionManager: ObservableObject {
                 if TaskCancellation.isCancellation(error) {
                     return previous
                 }
-                lastError = "\(base.host ?? candidate): \(error.localizedDescription)"
+                lastError = Self.diagnosticMessage(for: base, error: error)
             }
         }
 
@@ -161,20 +161,45 @@ final class ServerConnectionManager: ObservableObject {
         return state
     }
 
+    nonisolated static func diagnosticMessage(for baseURL: URL, error: Error) -> String {
+        let host = baseURL.host ?? baseURL.absoluteString
+        let scheme = (baseURL.scheme ?? "?").lowercased()
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .appTransportSecurityRequiresSecureConnection:
+                return "\(host): ATS blocked plain HTTP. Use https:// or allow arbitrary loads."
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+                 .serverCertificateNotYetValid, .clientCertificateRejected:
+                return "\(host): TLS failed for \(scheme). Check Tailscale Serve / certificate."
+            case .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet, .timedOut:
+                return "\(host): \(urlError.localizedDescription) (\(scheme))"
+            default:
+                break
+            }
+        }
+        return "\(host): \(error.localizedDescription) (\(scheme))"
+    }
+
     // MARK: - Pure helpers (testable)
 
+    /// Normalizes user-entered base URLs.
+    /// - Preserves explicit `https://` and `http://` (never strips HTTPS or injects `:8420`).
+    /// - Scheme-less Tailscale hosts (`.ts.net` / `100.x`) default to `https://`.
+    /// - Scheme-less LAN hosts default to `http://`.
     nonisolated static func normalizeBaseURL(_ string: String) -> URL? {
         let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         var value = trimmed
         if !value.contains("://") {
-            value = "http://\(value)"
+            let lower = value.lowercased()
+            let looksTailscale = lower.contains(".ts.net") || lower.hasPrefix("100.")
+            value = (looksTailscale ? "https://" : "http://") + value
         }
         guard var components = URLComponents(string: value) else { return nil }
-        if components.scheme == nil {
-            components.scheme = "http"
-        }
-        // Strip trailing slash for stable joining.
+        let scheme = (components.scheme ?? "http").lowercased()
+        guard scheme == "http" || scheme == "https" else { return nil }
+        components.scheme = scheme
+        // Strip trailing slash for stable joining; keep host/port/path as entered.
         let path = components.path
         if path.hasSuffix("/"), path != "/" {
             components.path = String(path.dropLast())

@@ -12,7 +12,7 @@ final class ServerURLStore: ObservableObject {
     static let placeholderHints: [String] = [
         "http://server.local:8420",
         "http://192.168.1.10:8420",
-        "http://server.tailnet.ts.net:8420",
+        "https://server.tailnet.ts.net",
         "http://100.x.y.z:8420",
     ]
 

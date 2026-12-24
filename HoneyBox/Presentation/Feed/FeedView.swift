@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// Captures real Dynamic Island / tab-bar insets from a GeometryReader that does
+/// **not** use `.ignoresSafeArea()`. Hosted feed cards get `safeAreaInsets == 0`
+/// (UIHostingController + UIScrollView), so chrome must use these measured values.
+private struct FeedSafeAreaKey: PreferenceKey {
+    static let defaultValue = EdgeInsets()
+    static func reduce(value: inout EdgeInsets, nextValue: () -> EdgeInsets) {
+        value = nextValue()
+    }
+}
+
 struct FeedView: View {
     @ObservedObject var env: AppEnvironment
     @State private var items: [AlbumDetail] = []
@@ -10,53 +20,55 @@ struct FeedView: View {
     @State private var errorMessage: String?
     @State private var currentIndex = 0
     @State private var isMuted = true
+    /// Measured outside `.ignoresSafeArea()` — never trust hosted SwiftUI safe areas.
+    @State private var safeInsets = EdgeInsets()
 
     var body: some View {
-        GeometryReader { proxy in
-            // Insets from the tab content (includes status bar + tab bar clearance).
-            let topInset = proxy.safeAreaInsets.top
-            let bottomInset = proxy.safeAreaInsets.bottom
-            // Exact full-screen page size: extend under status bar and tab bar.
-            let pageWidth = proxy.size.width
-            let pageHeight = proxy.size.height + topInset + bottomInset
-
-            ZStack {
-                Color.black
-
-                if !items.isEmpty {
-                    VerticalPagingScrollView(
-                        pageCount: items.count,
-                        currentIndex: $currentIndex,
-                        onIndexChange: { index in
-                            guard items.indices.contains(index) else { return }
-                            Task { await env.recordAlbumViewOnce(albumId: items[index].id) }
-                            if index >= items.count - 3 {
-                                Task { await loadMore() }
-                            }
-                        }
-                    ) { index in
-                        FeedAlbumPage(
-                            env: env,
-                            album: items[index],
-                            isActive: index == currentIndex,
-                            isMuted: $isMuted,
-                            topInset: topInset,
-                            bottomInset: bottomInset,
-                            onFavorite: { await toggleFavorite(albumID: items[index].id) }
-                        )
-                        .frame(width: pageWidth, height: pageHeight)
-                        .clipped()
-                    }
-                    .frame(width: pageWidth, height: pageHeight)
-                    .clipped()
-                }
+        ZStack {
+            // Probe stays in the tab’s safe layout region so insets stay real
+            // (Dynamic Island top + Liquid Glass tab bar bottom).
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: FeedSafeAreaKey.self,
+                    value: EdgeInsets(
+                        top: proxy.safeAreaInsets.top,
+                        leading: proxy.safeAreaInsets.leading,
+                        bottom: proxy.safeAreaInsets.bottom,
+                        trailing: proxy.safeAreaInsets.trailing
+                    )
+                )
             }
-            .frame(width: pageWidth, height: pageHeight)
-            .offset(y: -topInset)
-            .clipped()
+            .allowsHitTesting(false)
+
+            Color.black.ignoresSafeArea()
+
+            if !items.isEmpty {
+                VerticalPagingScrollView(
+                    pageCount: items.count,
+                    currentIndex: $currentIndex,
+                    safeInsets: safeInsets,
+                    onIndexChange: { index in
+                        guard items.indices.contains(index) else { return }
+                        Task { await env.recordAlbumViewOnce(albumId: items[index].id) }
+                        if index >= items.count - 3 {
+                            Task { await loadMore() }
+                        }
+                    }
+                ) { index in
+                    FeedAlbumPage(
+                        env: env,
+                        album: items[index],
+                        isActive: index == currentIndex,
+                        isMuted: $isMuted,
+                        safeInsets: safeInsets,
+                        onFavorite: { await toggleFavorite(albumID: items[index].id) }
+                    )
+                }
+                // Only the pager paints under Island / tab bar; chrome uses `safeInsets`.
+                .ignoresSafeArea()
+            }
         }
-        .background(Color.black)
-        .ignoresSafeArea()
+        .onPreferenceChange(FeedSafeAreaKey.self) { safeInsets = $0 }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await refresh() }
         .task {

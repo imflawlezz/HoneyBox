@@ -44,6 +44,7 @@ struct SettingsView: View {
                 Text(err)
                     .font(.footnote)
                     .foregroundStyle(.red)
+                    .textSelection(.enabled)
             }
 
             NavigationLink("Edit URLs") {

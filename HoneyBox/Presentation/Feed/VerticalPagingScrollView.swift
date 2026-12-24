@@ -2,9 +2,16 @@ import SwiftUI
 import UIKit
 
 /// Full-screen vertical pager: exactly one page per swipe (`isPagingEnabled`).
+///
+/// - `contentInsetAdjustmentBehavior = .never` so UIKit does **not** double-apply
+///   safe-area insets on top of the explicit `safeInsets` passed into each page.
+/// - Hosted SwiftUI roots use `safeAreaRegions = []` (insets are zero inside); pages
+///   must pad chrome using the measured `safeInsets` from `FeedView`.
 struct VerticalPagingScrollView<Page: View>: UIViewRepresentable {
     let pageCount: Int
     @Binding var currentIndex: Int
+    /// Real Dynamic Island / tab-bar insets measured outside `.ignoresSafeArea()`.
+    var safeInsets: EdgeInsets = EdgeInsets()
     var onIndexChange: (Int) -> Void = { _ in }
     @ViewBuilder var page: (Int) -> Page
 
@@ -19,11 +26,15 @@ struct VerticalPagingScrollView<Page: View>: UIViewRepresentable {
         scroll.showsHorizontalScrollIndicator = false
         scroll.bounces = true
         scroll.alwaysBounceVertical = true
+        // Critical: do not let UIKit auto-inset; Feed cards pad via `safeInsets`.
         scroll.contentInsetAdjustmentBehavior = .never
+        scroll.contentInset = .zero
+        scroll.scrollIndicatorInsets = .zero
         scroll.backgroundColor = .black
         scroll.clipsToBounds = true
         scroll.delegate = context.coordinator
         context.coordinator.scrollView = scroll
+        context.coordinator.safeInsets = safeInsets
         scroll.onBoundsChange = { [weak coordinator = context.coordinator] size in
             coordinator?.relayout(pageSize: size)
         }
@@ -32,6 +43,11 @@ struct VerticalPagingScrollView<Page: View>: UIViewRepresentable {
 
     func updateUIView(_ scroll: BoundsPagingScrollView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.safeInsets = safeInsets
+        // Keep UIKit from re-applying safe-area content insets after rotation / trait changes.
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.contentInset = .zero
+        scroll.scrollIndicatorInsets = .zero
         let bounds = scroll.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
         context.coordinator.relayout(pageSize: bounds.size)
@@ -42,10 +58,12 @@ struct VerticalPagingScrollView<Page: View>: UIViewRepresentable {
         weak var scrollView: BoundsPagingScrollView?
         var hosts: [UIHostingController<Page>] = []
         var isUserDragging = false
+        var safeInsets: EdgeInsets = EdgeInsets()
         private var lastPageSize: CGSize = .zero
 
         init(parent: VerticalPagingScrollView) {
             self.parent = parent
+            self.safeInsets = parent.safeInsets
         }
 
         func relayout(pageSize: CGSize) {

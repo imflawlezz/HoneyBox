@@ -4,7 +4,8 @@ Configure HoneyBox with your own HoneyBase base URL(s). Typical examples:
 
 - **LAN / mDNS:** `http://honeybase.local:8420`
 - **LAN IP:** `http://192.168.1.10:8420` (use your server’s LAN address)
-- **Tailscale MagicDNS:** `http://honeybase.your-tailnet.ts.net:8420`
+- **Tailscale Serve (HTTPS):** `https://honeybase.your-tailnet.ts.net` (no port when Serve terminates TLS)
+- **Tailscale MagicDNS HTTP:** `http://honeybase.your-tailnet.ts.net:8420`
 - **Tailscale IP:** `http://100.x.y.z:8420` (use your Tailscale IP)
 
 All JSON responses use **`snake_case`** keys (in Swift, decode with `JSONDecoder.keyDecodingStrategy = .convertFromSnakeCase`).

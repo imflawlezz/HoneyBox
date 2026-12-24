@@ -5,8 +5,8 @@ struct FeedAlbumPage: View {
     let album: AlbumDetail
     var isActive: Bool
     @Binding var isMuted: Bool
-    var topInset: CGFloat
-    var bottomInset: CGFloat
+    /// Real Dynamic Island / tab-bar insets measured outside UIHostingController.
+    var safeInsets: EdgeInsets
     var onFavorite: () async -> Void
 
     @State private var pageIndex = 0
@@ -53,53 +53,44 @@ struct FeedAlbumPage: View {
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
+            // Safe content band between Island and tab bar.
+            let topPad = safeInsets.top + 8
+            let bottomPad = safeInsets.bottom + 12
 
             ZStack {
                 Color.black
 
+                // Horizontal media pages — blur bleeds full page; focal stays in safe band.
                 TabView(selection: $pageIndex) {
                     ForEach(Array(album.mediaItems.enumerated()), id: \.element.id) { index, media in
-                        mediaStage(media, index: index, size: size)
-                            .tag(index)
+                        mediaStage(
+                            media,
+                            index: index,
+                            pageSize: size,
+                            topPad: topPad,
+                            bottomPad: bottomPad
+                        )
+                        .tag(index)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
 
-                // Top-center numeric page indicator (below status bar / Dynamic Island).
-                VStack {
+                // ALL chrome strictly inside the safe vertical band.
+                VStack(spacing: 0) {
                     if album.mediaItems.count > 1 {
                         pageIndicator
-                            .padding(.top, topInset + 8)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, topPad)
+                    } else {
+                        Color.clear.frame(height: topPad)
                     }
-                    Spacer(minLength: 0)
-                }
 
-                // Bottom-left metadata + bottom-right actions, strictly above the tab bar.
-                VStack(spacing: 0) {
                     Spacer(minLength: 0)
 
-                    ZStack(alignment: .bottom) {
-                        LinearGradient(
-                            colors: [
-                                .clear,
-                                .black.opacity(0.28),
-                                .black.opacity(0.72),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .frame(height: 240)
-                        .allowsHitTesting(false)
-
-                        HStack(alignment: .bottom, spacing: 12) {
-                            metadataStack
-                            Spacer(minLength: 8)
-                            sideActions
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, bottomInset + 12)
-                    }
+                    bottomChrome
+                        .padding(.bottom, bottomPad)
                 }
+                .frame(width: size.width, height: size.height)
             }
             .frame(width: size.width, height: size.height)
             .clipped()
@@ -109,7 +100,7 @@ struct FeedAlbumPage: View {
         .contentShape(Rectangle())
     }
 
-    // MARK: - Chrome
+    // MARK: - Chrome (safe-area constrained)
 
     private var pageIndicator: some View {
         Text("\(pageIndex + 1) / \(album.mediaItems.count)")
@@ -128,9 +119,32 @@ struct FeedAlbumPage: View {
             .accessibilityLabel("Page \(pageIndex + 1) of \(album.mediaItems.count)")
     }
 
+    private var bottomChrome: some View {
+        ZStack(alignment: .bottom) {
+            LinearGradient(
+                colors: [
+                    .clear,
+                    .black.opacity(0.28),
+                    .black.opacity(0.72),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 220)
+            .allowsHitTesting(false)
+
+            HStack(alignment: .bottom, spacing: 12) {
+                metadataStack
+                Spacer(minLength: 8)
+                sideActions
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
+        }
+    }
+
     private var metadataStack: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // 1. Author pill + normalized date
             HStack(spacing: 8) {
                 authorBubble
                 if let formattedDate {
@@ -142,7 +156,6 @@ struct FeedAlbumPage: View {
                 }
             }
 
-            // 2. Gallery / album title
             if let displayTitle {
                 Text(displayTitle)
                     .font(.title3.weight(.bold))
@@ -151,7 +164,6 @@ struct FeedAlbumPage: View {
                     .lineLimit(2)
             }
 
-            // 3. Character / work tags (directly above tab bar)
             if !tagChips.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -250,14 +262,20 @@ struct FeedAlbumPage: View {
     // MARK: - Media stage
 
     @ViewBuilder
-    private func mediaStage(_ media: MediaItem, index: Int, size: CGSize) -> some View {
+    private func mediaStage(
+        _ media: MediaItem,
+        index: Int,
+        pageSize: CGSize,
+        topPad: CGFloat,
+        bottomPad: CGFloat
+    ) -> some View {
         let active = isActive && pageIndex == index
         let blurURL = env.api.absoluteURL(for: media.thumbUrl)
             ?? env.api.absoluteURL(for: media.fileUrl)
         let fileURL = env.api.absoluteURL(for: media.fileUrl)
 
         ZStack {
-            // Edge-to-edge ambient blur (scaledToFill + clip).
+            // ONLY the blur bleeds edge-to-edge (under Island + tab bar).
             Group {
                 if let blurURL {
                     RemoteImageView(
@@ -270,36 +288,37 @@ struct FeedAlbumPage: View {
                     Color.black
                 }
             }
-            .frame(width: size.width, height: size.height)
+            .frame(width: pageSize.width, height: pageSize.height)
             .clipped()
             .scaleEffect(1.12)
             .blur(radius: 56)
             .overlay(Color.black.opacity(0.4))
-            .frame(width: size.width, height: size.height)
+            .frame(width: pageSize.width, height: pageSize.height)
             .clipped()
 
-            // Crisp foreground — entire image fits with zero cropping.
-            if media.isVideo, let fileURL {
-                VideoPlayerView(url: fileURL, isActive: active, isMuted: $isMuted)
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
-            } else if let fileURL {
-                Color.clear
-                    .frame(width: size.width, height: size.height)
-                    .overlay {
+            // Focal media: centered inside the safe vertical band only.
+            Color.clear
+                .frame(width: pageSize.width, height: pageSize.height)
+                .padding(.top, topPad + 28)
+                .padding(.bottom, bottomPad + 120)
+                .overlay {
+                    if media.isVideo, let fileURL {
+                        VideoPlayerView(url: fileURL, isActive: active, isMuted: $isMuted)
+                            .clipped()
+                    } else if let fileURL {
                         RemoteImageView(
                             url: fileURL,
                             kind: .full,
                             maxPointSize: 1200,
                             contentMode: .fit
                         )
+                    } else {
+                        ProgressView().tint(.white)
                     }
-                    .clipped()
-            } else {
-                ProgressView().tint(.white)
-            }
+                }
+                .clipped()
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: pageSize.width, height: pageSize.height)
         .background(Color.black)
         .clipped()
     }

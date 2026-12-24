@@ -33,7 +33,7 @@ struct ServerSetupView: View {
             }
 
             Section("Manual Override") {
-                TextField("http://…", text: $overrideText)
+                TextField("https://… or http://…", text: $overrideText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -57,7 +57,8 @@ struct ServerSetupView: View {
                 Section("Status") {
                     Text(statusMessage)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(statusMessage.hasPrefix("OK") ? Color.secondary : Color.red)
+                        .textSelection(.enabled)
                 }
             }
         }

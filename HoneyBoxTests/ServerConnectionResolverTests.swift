@@ -14,6 +14,38 @@ final class ServerConnectionResolverTests: XCTestCase {
         XCTAssertNil(ServerConnectionManager.normalizeBaseURL("   "))
     }
 
+    func testNormalizePreservesHTTPSWithoutInjectingPort() {
+        XCTAssertEqual(
+            ServerConnectionManager.normalizeBaseURL("https://honeybase.your-tailnet.ts.net")?.absoluteString,
+            "https://honeybase.your-tailnet.ts.net"
+        )
+        XCTAssertEqual(
+            ServerConnectionManager.normalizeBaseURL("https://honeybase.your-tailnet.ts.net/")?.absoluteString,
+            "https://honeybase.your-tailnet.ts.net"
+        )
+    }
+
+    func testSchemeLessTailscaleDefaultsToHTTPS() {
+        XCTAssertEqual(
+            ServerConnectionManager.normalizeBaseURL("honeybase.your-tailnet.ts.net")?.absoluteString,
+            "https://honeybase.your-tailnet.ts.net"
+        )
+        XCTAssertEqual(
+            ServerConnectionManager.normalizeBaseURL("100.64.0.1")?.scheme,
+            "https"
+        )
+    }
+
+    func testDiagnosticMessageIncludesScheme() {
+        let url = URL(string: "https://honeybase.your-tailnet.ts.net")!
+        let message = ServerConnectionManager.diagnosticMessage(
+            for: url,
+            error: URLError(.timedOut)
+        )
+        XCTAssertTrue(message.contains("https"))
+        XCTAssertTrue(message.contains("honeybase.your-tailnet.ts.net"))
+    }
+
     func testInferLANAndTailscaleModes() {
         let lan = URL(string: "http://honeybase.local:8420")!
         let lanIP = URL(string: "http://192.168.1.10:8420")!
