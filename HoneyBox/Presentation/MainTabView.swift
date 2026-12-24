@@ -1,12 +1,11 @@
-import Combine
 import SwiftUI
 
 struct MainTabView: View {
-    @ObservedObject var env: HoneyBoxEnvironment
+    @ObservedObject var env: AppEnvironment
     @EnvironmentObject private var lock: AppLockManager
     @Environment(\.scenePhase) private var scenePhase
-    @State private var keyboardVisible: Bool = false
-    @State private var hasPromptedThisActiveCycle: Bool = false
+    @State private var keyboardVisible = false
+    @State private var hasPromptedThisActiveCycle = false
 
     var body: some View {
         TabView {
@@ -14,21 +13,35 @@ struct MainTabView: View {
                 HomeView(env: env)
             }
             .tabItem {
-                Label("Homepage", systemImage: "house.fill")
+                Label("Главная", systemImage: "house.fill")
             }
 
             NavigationStack {
-                ArtistsListView(env: env)
+                FeedView(env: env)
             }
             .tabItem {
-                Label("Albums", systemImage: "photo.on.rectangle.angled")
+                Label("Фид", systemImage: "play.square.stack.fill")
+            }
+
+            NavigationStack {
+                AuthorsListView(env: env)
+            }
+            .tabItem {
+                Label("Авторы", systemImage: "person.2.fill")
+            }
+
+            NavigationStack {
+                SearchView(env: env)
+            }
+            .tabItem {
+                Label("Поиск", systemImage: "magnifyingglass")
             }
         }
         .tint(.accentColor)
         .simultaneousGesture(
             keyboardVisible
-            ? TapGesture().onEnded { KeyboardDismiss.hide() }
-            : nil
+                ? TapGesture().onEnded { KeyboardDismiss.hide() }
+                : nil
         )
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
@@ -36,18 +49,8 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
         }
-        .overlay {
-            if lock.appLockEnabled && !lock.isUnlocked {
-                lockOverlay
-            }
-        }
-        .onAppear {
-            lock.refreshLockStateForLaunch()
-            if lock.appLockEnabled, !lock.isUnlocked {
-                Task { await lock.authenticate() }
-            }
-        }
         .onChange(of: scenePhase) { _, phase in
+            env.handleScenePhase(phase)
             guard lock.appLockEnabled else { return }
             switch phase {
             case .active:
@@ -70,9 +73,5 @@ struct MainTabView: View {
                 lock.lockNow()
             }
         }
-    }
-
-    private var lockOverlay: some View {
-        Color.black.ignoresSafeArea()
     }
 }

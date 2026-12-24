@@ -1,12 +1,15 @@
 import SwiftUI
 
 struct EmptyStateView: View {
-    var systemImage: String
-    var title: String
-    var message: String
+    let title: String
+    let message: String
+    var systemImage: String = "tray"
 
     var body: some View {
-        ContentUnavailableView(title, systemImage: systemImage, description: Text(message))
-            .foregroundStyle(.secondary)
+        ContentUnavailableView {
+            Label(title, systemImage: systemImage)
+        } description: {
+            Text(message)
+        }
     }
 }

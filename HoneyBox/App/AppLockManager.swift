@@ -4,10 +4,19 @@ import SwiftUI
 
 @MainActor
 final class AppLockManager: ObservableObject {
-    @AppStorage("honeybox.appLockEnabled") var appLockEnabled: Bool = false
+    private static let enabledKey = "honeybox.appLock.enabled"
+
+    @Published var appLockEnabled: Bool {
+        didSet { UserDefaults.standard.set(appLockEnabled, forKey: Self.enabledKey) }
+    }
+
     @Published private(set) var isUnlocked: Bool = true
-    @Published private(set) var authFailedMessage: String?
     @Published private(set) var isAuthenticating: Bool = false
+
+    init() {
+        appLockEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        isUnlocked = !appLockEnabled
+    }
 
     func refreshLockStateForLaunch() {
         if appLockEnabled {
@@ -18,20 +27,16 @@ final class AppLockManager: ObservableObject {
     }
 
     func lockNow() {
-        if appLockEnabled {
-            isUnlocked = false
+        guard appLockEnabled else {
+            isUnlocked = true
+            return
         }
-    }
-
-    func noteLockDisabled() {
-        isUnlocked = true
-        authFailedMessage = nil
+        isUnlocked = false
     }
 
     func authenticate() async {
         guard appLockEnabled else {
             isUnlocked = true
-            authFailedMessage = nil
             return
         }
         guard !isAuthenticating else { return }
@@ -39,22 +44,19 @@ final class AppLockManager: ObservableObject {
         defer { isAuthenticating = false }
 
         let context = LAContext()
-        context.localizedCancelTitle = "Cancel"
         var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
-                || context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            authFailedMessage = error?.localizedDescription ?? "Passcode not available."
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            isUnlocked = true
             return
         }
+
         do {
             let ok = try await context.evaluatePolicy(
                 .deviceOwnerAuthentication,
                 localizedReason: "Unlock HoneyBox"
             )
             isUnlocked = ok
-            authFailedMessage = ok ? nil : "Unlock cancelled."
         } catch {
-            authFailedMessage = error.localizedDescription
             isUnlocked = false
         }
     }

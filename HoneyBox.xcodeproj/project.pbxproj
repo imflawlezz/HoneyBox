@@ -6,18 +6,30 @@
 	objectVersion = 77;
 	objects = {
 
-/* Begin PBXBuildFile section */
-		ECF697D42FA2C59F00A54B4E /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = EC22AF012F844418000002DC /* ZIPFoundation */; };
-/* End PBXBuildFile section */
+/* Begin PBXContainerItemProxy section */
+		ECB0A7E52FA2D00100000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EC2239372F844418000002DA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EC22393E2F844418000002DA;
+			remoteInfo = HoneyBox;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		EC22393F2F844418000002DA /* HoneyBox.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HoneyBox.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		ECB0A7E52FA2D00100000001 /* HoneyBoxTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HoneyBoxTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		EC2239412F844418000002DA /* HoneyBox */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = HoneyBox;
+			sourceTree = "<group>";
+		};
+		ECB0A7E52FA2D00100000003 /* HoneyBoxTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = HoneyBoxTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -27,7 +39,13 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				ECF697D42FA2C59F00A54B4E /* ZIPFoundation in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ECB0A7E52FA2D00100000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -38,6 +56,7 @@
 			isa = PBXGroup;
 			children = (
 				EC2239412F844418000002DA /* HoneyBox */,
+				ECB0A7E52FA2D00100000003 /* HoneyBoxTests */,
 				EC2239402F844418000002DA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -46,6 +65,7 @@
 			isa = PBXGroup;
 			children = (
 				EC22393F2F844418000002DA /* HoneyBox.app */,
+				ECB0A7E52FA2D00100000001 /* HoneyBoxTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -70,11 +90,33 @@
 			);
 			name = HoneyBox;
 			packageProductDependencies = (
-				EC22AF012F844418000002DC /* ZIPFoundation */,
 			);
 			productName = HoneyBox;
 			productReference = EC22393F2F844418000002DA /* HoneyBox.app */;
 			productType = "com.apple.product-type.application";
+		};
+		ECB0A7E52FA2D00100000005 /* HoneyBoxTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = ECB0A7E52FA2D0010000000A /* Build configuration list for PBXNativeTarget "HoneyBoxTests" */;
+			buildPhases = (
+				ECB0A7E52FA2D00100000006 /* Sources */,
+				ECB0A7E52FA2D00100000004 /* Frameworks */,
+				ECB0A7E52FA2D00100000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				ECB0A7E52FA2D00100000008 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				ECB0A7E52FA2D00100000003 /* HoneyBoxTests */,
+			);
+			name = HoneyBoxTests;
+			packageProductDependencies = (
+			);
+			productName = HoneyBoxTests;
+			productReference = ECB0A7E52FA2D00100000001 /* HoneyBoxTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -89,6 +131,10 @@
 					EC22393E2F844418000002DA = {
 						CreatedOnToolsVersion = 26.3;
 					};
+					ECB0A7E52FA2D00100000005 = {
+						CreatedOnToolsVersion = 26.3;
+						TestTargetID = EC22393E2F844418000002DA;
+					};
 				};
 			};
 			buildConfigurationList = EC22393A2F844418000002DA /* Build configuration list for PBXProject "HoneyBox" */;
@@ -100,21 +146,26 @@
 			);
 			mainGroup = EC2239362F844418000002DA;
 			minimizedProjectReferenceProxies = 1;
-			packageReferences = (
-				EC22AF012F844418000002DB /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
-			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = EC2239402F844418000002DA /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				EC22393E2F844418000002DA /* HoneyBox */,
+				ECB0A7E52FA2D00100000005 /* HoneyBoxTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		EC22393D2F844418000002DA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ECB0A7E52FA2D00100000007 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -131,7 +182,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		ECB0A7E52FA2D00100000006 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		ECB0A7E52FA2D00100000008 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EC22393E2F844418000002DA /* HoneyBox */;
+			targetProxy = ECB0A7E52FA2D00100000002 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		EC2239482F84441B000002DA /* Debug */ = {
@@ -265,6 +331,7 @@
 				DEVELOPMENT_TEAM = AW9Z462NX3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock HoneyBox to view your private library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -298,6 +365,7 @@
 				DEVELOPMENT_TEAM = AW9Z462NX3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Unlock HoneyBox to view your private library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -318,6 +386,50 @@
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		ECB0A7E52FA2D0010000000B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AW9Z462NX3;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.imflawlezz.HoneyBoxTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HoneyBox.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HoneyBox";
+			};
+			name = Debug;
+		};
+		ECB0A7E52FA2D0010000000C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = AW9Z462NX3;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.imflawlezz.HoneyBoxTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HoneyBox.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HoneyBox";
 			};
 			name = Release;
 		};
@@ -342,26 +454,16 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		ECB0A7E52FA2D0010000000A /* Build configuration list for PBXNativeTarget "HoneyBoxTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ECB0A7E52FA2D0010000000B /* Debug */,
+				ECB0A7E52FA2D0010000000C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
-
-/* Begin XCRemoteSwiftPackageReference section */
-		EC22AF012F844418000002DB /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.9.19;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		EC22AF012F844418000002DC /* ZIPFoundation */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = EC22AF012F844418000002DB /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
-			productName = ZIPFoundation;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = EC2239372F844418000002DA /* Project object */;
 }

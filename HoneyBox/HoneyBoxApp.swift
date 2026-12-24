@@ -1,35 +1,48 @@
-//
-//  HoneyBoxApp.swift
-//  HoneyBox
-//
-//  Created by Yahor Artsiomchyk on 06/04/2026.
-//
-
 import SwiftUI
 
 @main
 struct HoneyBoxApp: App {
     @StateObject private var lock = AppLockManager()
-    @State private var env: HoneyBoxEnvironment?
+    @StateObject private var env = AppEnvironment()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if let env {
-                    MainTabView(env: env)
-                        .environmentObject(lock)
-                } else {
-                    ProgressView("Starting HoneyBox…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            RootView(env: env)
+                .environmentObject(lock)
+                .task {
+                    await env.bootstrap()
                 }
+                .onChange(of: scenePhase) { _, phase in
+                    env.handleScenePhase(phase)
+                }
+        }
+    }
+}
+
+private struct RootView: View {
+    @ObservedObject var env: AppEnvironment
+    @EnvironmentObject private var lock: AppLockManager
+
+    var body: some View {
+        Group {
+            if env.urlStore.needsServerSetup {
+                NavigationStack {
+                    ServerSetupView(env: env, isFirstRun: true)
+                }
+            } else {
+                MainTabView(env: env)
             }
-            .task {
-                guard env == nil else { return }
-                do {
-                    lock.refreshLockStateForLaunch()
-                    env = try await HoneyBoxEnvironment.bootstrap()
-                } catch {
-                }
+        }
+        .overlay {
+            if lock.appLockEnabled && !lock.isUnlocked {
+                Color.black.ignoresSafeArea()
+            }
+        }
+        .onAppear {
+            lock.refreshLockStateForLaunch()
+            if lock.appLockEnabled, !lock.isUnlocked {
+                Task { await lock.authenticate() }
             }
         }
     }

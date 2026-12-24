@@ -1,0 +1,162 @@
+import Foundation
+import UIKit
+
+enum MediaCacheKind: String, Sendable {
+    case thumb
+    case avatar
+    case full
+}
+
+/// Bounded memory (`NSCache`) + disk LRU cache for thumbs, avatars, and viewed full images.
+actor MediaCache {
+    static let shared = MediaCache()
+
+    private let memory = NSCache<NSString, UIImage>()
+    private let fileManager = FileManager.default
+    private let rootURL: URL
+    private var limitBytes: Int64
+    private var ioSession: URLSession
+
+    init(
+        limitBytes: Int64 = ServerURLStore.defaultDiskCacheLimitBytes,
+        rootURL: URL? = nil,
+        session: URLSession = .shared
+    ) {
+        self.limitBytes = limitBytes
+        self.ioSession = session
+        if let rootURL {
+            self.rootURL = rootURL
+        } else {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+            self.rootURL = caches.appendingPathComponent("HoneyBoxMediaCache", isDirectory: true)
+        }
+        memory.totalCostLimit = 80 * 1024 * 1024
+        memory.countLimit = 400
+        try? fileManager.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
+    }
+
+    func setDiskLimitBytes(_ bytes: Int64) {
+        limitBytes = max(bytes, 16 * 1024 * 1024)
+        enforceDiskLimit()
+    }
+
+    func diskUsageBytes() -> Int64 {
+        guard let enumerator = fileManager.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
+            if values?.isDirectory == true { continue }
+            total += Int64(values?.fileSize ?? 0)
+        }
+        return total
+    }
+
+    func clearAll() {
+        memory.removeAllObjects()
+        try? fileManager.removeItem(at: rootURL)
+        try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+    }
+
+    func image(
+        for url: URL,
+        kind: MediaCacheKind,
+        maxPixelSize: CGFloat
+    ) async throws -> UIImage {
+        let key = cacheKey(for: url, kind: kind)
+        if let cached = memory.object(forKey: key as NSString) {
+            return cached
+        }
+
+        let fileURL = diskURL(forKey: key)
+        if let data = try? Data(contentsOf: fileURL),
+           let image = ImageDecoder.downsample(data: data, maxPixelSize: maxPixelSize) {
+            touch(fileURL)
+            memory.setObject(image, forKey: key as NSString, cost: ImageDecoder.memoryCost(for: image))
+            return image
+        }
+
+        let (data, response) = try await ioSession.data(from: url)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        guard let image = ImageDecoder.downsample(data: data, maxPixelSize: maxPixelSize) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+
+        try? data.write(to: fileURL, options: .atomic)
+        touch(fileURL)
+        memory.setObject(image, forKey: key as NSString, cost: ImageDecoder.memoryCost(for: image))
+        enforceDiskLimit()
+        return image
+    }
+
+    // MARK: - Disk LRU
+
+    /// Evicts least-recently-used files until total size is under `limitBytes`.
+    /// Exposed for unit tests via the same algorithm.
+    nonisolated static func evictLRU(
+        entries: [(url: URL, size: Int64, modified: Date)],
+        limitBytes: Int64
+    ) -> [URL] {
+        let total = entries.reduce(Int64(0)) { $0 + $1.size }
+        guard total > limitBytes else { return [] }
+
+        let sorted = entries.sorted { $0.modified < $1.modified }
+        var remaining = total
+        var toDelete: [URL] = []
+        for entry in sorted {
+            guard remaining > limitBytes else { break }
+            toDelete.append(entry.url)
+            remaining -= entry.size
+        }
+        return toDelete
+    }
+
+    private func enforceDiskLimit() {
+        guard let enumerator = fileManager.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        var entries: [(url: URL, size: Int64, modified: Date)] = []
+        for case let url as URL in enumerator {
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey]),
+                  values.isDirectory != true
+            else { continue }
+            entries.append((
+                url: url,
+                size: Int64(values.fileSize ?? 0),
+                modified: values.contentModificationDate ?? .distantPast
+            ))
+        }
+
+        let doomed = Self.evictLRU(entries: entries, limitBytes: limitBytes)
+        for url in doomed {
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
+    private func cacheKey(for url: URL, kind: MediaCacheKind) -> String {
+        let raw = "\(kind.rawValue)|\(url.absoluteString)"
+        return raw.data(using: .utf8)!.base64EncodedString()
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-")
+    }
+
+    private func diskURL(forKey key: String) -> URL {
+        rootURL.appendingPathComponent(key, isDirectory: false)
+    }
+
+    private func touch(_ url: URL) {
+        try? fileManager.setAttributes(
+            [.modificationDate: Date()],
+            ofItemAtPath: url.path
+        )
+    }
+}
