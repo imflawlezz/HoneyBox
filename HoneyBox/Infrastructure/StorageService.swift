@@ -46,11 +46,16 @@ final class StorageService: @unchecked Sendable, LibraryFileStorage {
         let directory = destination.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let temp = directory.appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString).tmp", isDirectory: false)
-        try data.write(to: temp, options: .atomic)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            _ = try FileManager.default.replaceItemAt(destination, withItemAt: temp, backupItemName: nil, options: [])
-        } else {
-            try FileManager.default.moveItem(at: temp, to: destination)
+        do {
+            try data.write(to: temp, options: .atomic)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                _ = try FileManager.default.replaceItemAt(destination, withItemAt: temp, backupItemName: nil, options: [])
+            } else {
+                try FileManager.default.moveItem(at: temp, to: destination)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            throw error
         }
     }
 

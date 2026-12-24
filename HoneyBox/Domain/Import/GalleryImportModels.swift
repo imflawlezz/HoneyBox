@@ -19,7 +19,7 @@ struct GalleryAlbumPlan: Hashable, Sendable {
     var images: [GallerySourceImage]
 
     nonisolated var stableAlbumId: String {
-        AlbumIdentity.stableAlbumId(folderKey: folderName)
+        AlbumIdentity.stableAlbumId(folderKey: importFolderKey)
     }
 }
 

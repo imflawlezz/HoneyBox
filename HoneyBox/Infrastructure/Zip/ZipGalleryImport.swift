@@ -136,7 +136,7 @@ enum ZipGalleryImport {
         do {
             for (i, entry) in entries.enumerated() {
                 let relative = entry.path.replacingOccurrences(of: "\\", with: "/")
-                let dest = root.appendingPathComponent(relative, isDirectory: false)
+                let dest = try ArchivePathRules.destinationURL(root: root, entryPath: relative)
                 let parent = dest.deletingLastPathComponent()
                 try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
                 _ = try archive.extract(entry, to: dest)

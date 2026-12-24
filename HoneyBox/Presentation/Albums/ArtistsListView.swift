@@ -10,6 +10,7 @@ struct ArtistsListView: View {
     @State private var deleteAuthorId: String?
     @State private var showDeleteConfirm = false
     @State private var searchText = ""
+    @State private var actionError: String?
     @AppStorage("artistListSortOrder") private var sortOrderRaw = ArtistListSortOrder.nameAscending.rawValue
 
     private var sortOrder: ArtistListSortOrder {
@@ -145,6 +146,14 @@ struct ArtistsListView: View {
             Text("This will delete the artist, all albums, and all photos from this device.")
         }
         .task { await env.refreshLibrarySnapshot() }
+        .alert("Artists", isPresented: Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
+        }
     }
 
     private func createArtist() async {
@@ -154,6 +163,7 @@ struct ArtistsListView: View {
             _ = try await env.createAuthor(displayName: name)
             newArtistName = ""
         } catch {
+            actionError = error.localizedDescription
         }
     }
 
@@ -164,6 +174,7 @@ struct ArtistsListView: View {
         do {
             try await env.renameAuthor(authorId: id, newName: name)
         } catch {
+            actionError = error.localizedDescription
         }
         renameAuthorId = nil
         renameText = ""
@@ -175,6 +186,7 @@ struct ArtistsListView: View {
             try await env.deleteAuthorCascade(authorId: id)
             env.invalidateImageCaches()
         } catch {
+            actionError = error.localizedDescription
         }
         deleteAuthorId = nil
     }

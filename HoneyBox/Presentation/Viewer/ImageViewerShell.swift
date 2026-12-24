@@ -10,11 +10,12 @@ struct ImageViewerShell: View {
 
     @State private var names: [String]
     @State private var index: Int
-    @State private var scrollPosition: Int?
+    @State private var scrollPosition: String?
     @State private var showImmersive = false
     @State private var showDeleteConfirm = false
     @State private var chromeHidden: Bool = false
     @State private var lockHorizontalPaging = false
+    @State private var actionError: String?
 
     init(
         env: HoneyBoxEnvironment,
@@ -33,7 +34,7 @@ struct ImageViewerShell: View {
         _names = State(initialValue: imageNames)
         let initial = min(startIndex, max(0, imageNames.count - 1))
         _index = State(initialValue: initial)
-        _scrollPosition = State(initialValue: initial)
+        _scrollPosition = State(initialValue: imageNames.indices.contains(initial) ? imageNames[initial] : nil)
     }
 
     private var isFavorite: Bool {
@@ -46,22 +47,22 @@ struct ImageViewerShell: View {
 
     var body: some View {
         GeometryReader { geo in
-            let activePage = scrollPosition ?? index
+            let activeName = scrollPosition ?? currentFileName
             ZStack {
                 Color.black.ignoresSafeArea()
 
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 0) {
-                        ForEach(Array(names.enumerated()), id: \.offset) { i, name in
+                        ForEach(Array(names.enumerated()), id: \.element) { _, name in
                             ImagePageView(
                                 env: env,
                                 ref: ImageRef(authorId: authorId, albumId: albumId, fileName: name),
-                                isActivePage: i == activePage,
+                                isActivePage: name == activeName,
                                 parentScrollLocked: $lockHorizontalPaging
                             )
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
-                            .id(i)
+                            .id(name)
                         }
                     }
                 }
@@ -71,8 +72,8 @@ struct ImageViewerShell: View {
                 .scrollPosition(id: $scrollPosition)
                 .scrollDisabled(lockHorizontalPaging)
                 .onChange(of: scrollPosition) { _, newValue in
-                    guard let newValue else { return }
-                    index = min(max(newValue, 0), max(0, names.count - 1))
+                    guard let newValue, let idx = names.firstIndex(of: newValue) else { return }
+                    index = idx
                 }
             }
             .contentShape(Rectangle())
@@ -84,7 +85,9 @@ struct ImageViewerShell: View {
                 }
             )
             .onAppear {
-                scrollPosition = index
+                if names.indices.contains(index) {
+                    scrollPosition = names[index]
+                }
             }
         }
         .ignoresSafeArea()
@@ -163,13 +166,16 @@ struct ImageViewerShell: View {
         } message: {
             Text("This removes the photo from this device.")
         }
-        .task { await persistContinueReading(index) }
-        .onChange(of: index) { _, newValue in
-            Task { await persistContinueReading(newValue) }
+        .task(id: index) { await persistContinueReading(index) }
+        .alert("Viewer", isPresented: Binding(
+            get: { actionError != nil },
+            set: { if !$0 { actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) { actionError = nil }
+        } message: {
+            Text(actionError ?? "")
         }
-        .fullScreenCover(isPresented: $showImmersive, onDismiss: {
-            dismiss()
-        }) {
+        .fullScreenCover(isPresented: $showImmersive) {
             ImmersiveViewerShell(
                 env: env,
                 authorId: authorId,
@@ -185,36 +191,42 @@ struct ImageViewerShell: View {
     private func toggleFavorite() async {
         do {
             try await env.toggleAlbumFavorite(authorId: authorId, albumId: albumId)
-        } catch {}
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     private func setAsAvatar() async {
         guard let fileName = currentFileName else { return }
         do {
             try await env.setAuthorAvatarFromAlbumImage(authorId: authorId, albumId: albumId, fileName: fileName)
-        } catch {}
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     private func deleteCurrentPhoto() async {
         guard let fileName = currentFileName else { return }
         do {
             try await env.deleteAlbumImage(authorId: authorId, albumId: albumId, fileName: fileName)
-            await MainActor.run {
-                names.removeAll { $0 == fileName }
-                index = min(index, max(0, names.count - 1))
-                scrollPosition = index
-            }
+            names.removeAll { $0 == fileName }
+            index = min(index, max(0, names.count - 1))
+            scrollPosition = names.indices.contains(index) ? names[index] : nil
             if names.isEmpty {
                 dismiss()
             }
-        } catch {}
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     private func persistContinueReading(_ value: Int) async {
         guard !names.isEmpty else { return }
         do {
             try await env.setContinueReading(authorId: authorId, albumId: albumId, imageIndex: value)
-        } catch {}
+        } catch {
+            // Non-fatal; avoid spamming alerts on every swipe.
+        }
     }
 }
 
@@ -240,25 +252,32 @@ private struct ImagePageView: View {
                 ProgressView().tint(.white)
             }
         }
-        .task(id: ref.fileName) { await load() }
+        .task(id: "\(ref.fileName)-\(isActivePage)") {
+            guard isActivePage else {
+                // Keep neighboring LazyHStack pages light — drop decoded bitmaps when inactive.
+                still = nil
+                gif = nil
+                return
+            }
+            await load()
+        }
     }
 
     private func load() async {
+        let requested = ref.fileName
         let ext = (ref.fileName as NSString).pathExtension.lowercased()
-        if ImageLoader.supportsAnimatedPlaybackExtension(ext), let g = try? await env.images.loadAnimatedRaster(ref: ref) {
-            do { try Task.checkCancellation() } catch { return }
-            await MainActor.run {
-                gif = g
-                still = nil
-            }
+        if ImageLoader.supportsAnimatedPlaybackExtension(ext),
+           let g = try? await env.images.loadAnimatedRaster(ref: ref)
+        {
+            guard !Task.isCancelled, requested == ref.fileName else { return }
+            gif = g
+            still = nil
             return
         }
         let cg = try? await env.images.loadFullCGImage(ref: ref)
-        do { try Task.checkCancellation() } catch { return }
-        await MainActor.run {
-            still = cg
-            gif = nil
-        }
+        guard !Task.isCancelled, requested == ref.fileName else { return }
+        still = cg
+        gif = nil
     }
 }
 

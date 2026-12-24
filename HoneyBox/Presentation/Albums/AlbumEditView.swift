@@ -192,16 +192,23 @@ struct AlbumEditView: View {
                 imagesDraft = m.images
                 pendingDelete = []
             }
-        } catch {}
+        } catch {
+            await MainActor.run {
+                message = error.localizedDescription
+                showAlert = true
+            }
+        }
     }
 
     private func save() async {
         do {
-            try await env.updateAlbumDisplayTitle(authorId: authorId, albumId: albumId, title: titleDraft)
-            try await env.setAlbumImageOrder(authorId: authorId, albumId: albumId, images: imagesDraft)
+            // Deletes first so order write cannot reference removed files inconsistently.
             for name in pendingDelete {
                 try await env.deleteAlbumImage(authorId: authorId, albumId: albumId, fileName: name)
             }
+            pendingDelete = []
+            try await env.updateAlbumDisplayTitle(authorId: authorId, albumId: albumId, title: titleDraft)
+            try await env.setAlbumImageOrder(authorId: authorId, albumId: albumId, images: imagesDraft)
             dismiss()
         } catch {
             message = error.localizedDescription
@@ -241,22 +248,9 @@ struct AlbumEditView: View {
     }
 
     private func deleteAlbum() async {
-        let root = env.albumDirectoryURL(authorId: authorId, albumId: albumId)
         do {
-            try env.removeLibraryItem(at: root)
-            try await env.removeAlbumFromLibrary(authorId: authorId, albumId: albumId)
+            try await env.deleteAlbumCascade(authorId: authorId, albumId: albumId)
             dismiss()
-        } catch {
-            message = error.localizedDescription
-            showAlert = true
-        }
-    }
-
-    private func deleteImage(_ name: String) async {
-        do {
-            try await env.deleteAlbumImage(authorId: authorId, albumId: albumId, fileName: name)
-            let m = try await env.loadAlbumMeta(authorId: authorId, albumId: albumId)
-            await MainActor.run { meta = m }
         } catch {
             message = error.localizedDescription
             showAlert = true

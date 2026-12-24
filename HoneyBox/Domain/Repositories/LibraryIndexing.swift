@@ -19,6 +19,7 @@ protocol LibraryIndexing: Actor {
     func renameAuthor(authorId: String, newName: String) throws
     func setAuthorAvatar(authorId: String, fileName: String) throws
     func deleteAuthorCascade(authorId: String) throws
+    func deleteAlbumCascade(authorId: String, albumId: String) throws
 
     func upsertAlbumSummary(_ summary: AlbumSummaryDTO, authorId: String) throws
     func addOrUpdateAlbumSummary(_ summary: AlbumSummaryDTO, authorId: String) throws

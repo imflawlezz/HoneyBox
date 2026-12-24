@@ -244,11 +244,18 @@ final class ImportService: Sendable, LibraryImporting {
                     authorId: authorId,
                     plan: albumPlan
                 )
-                let items: [LooseImportItem] = albumPlan.images.compactMap { source in
+                var items: [LooseImportItem] = []
+                items.reserveCapacity(albumPlan.images.count)
+                for source in albumPlan.images {
+                    let key = source.relativePath.replacingOccurrences(of: "\\", with: "/")
                     guard let url = staged.stagedFilesByRelativePath[source.relativePath]
-                            ?? staged.stagedFilesByRelativePath[source.relativePath.replacingOccurrences(of: "\\", with: "/")]
-                    else { return nil }
-                    return LooseImportItem(url: url, originKey: source.relativePath)
+                            ?? staged.stagedFilesByRelativePath[key]
+                    else {
+                        report.skippedInvalidNames += 1
+                        report.messages.append("Missing staged file: \(source.fileName)")
+                        continue
+                    }
+                    items.append(LooseImportItem(url: url, originKey: source.relativePath))
                 }
                 let albumReport = try await appendLooseImagesInternal(
                     authorId: authorId,
@@ -305,12 +312,14 @@ final class ImportService: Sendable, LibraryImporting {
 
         // Match prior imports that used a different id but same folder key / title.
         for album in existing {
-            if let meta = try? await index.loadAlbumMeta(authorId: authorId, albumId: album.id) {
-                if let key = meta.importFolderKey, key == plan.importFolderKey {
-                    return album.id
-                }
+            guard let meta = try? await index.loadAlbumMeta(authorId: authorId, albumId: album.id) else { continue }
+            if let key = meta.importFolderKey, key == plan.importFolderKey {
+                return album.id
             }
-            if album.displayTitle.caseInsensitiveCompare(plan.displayTitle) == .orderedSame {
+            // Title match only when the existing album has no import key yet (legacy albums).
+            if meta.importFolderKey == nil,
+               album.displayTitle.caseInsensitiveCompare(plan.displayTitle) == .orderedSame
+            {
                 try await index.setAlbumImportMetadata(
                     authorId: authorId,
                     albumId: album.id,

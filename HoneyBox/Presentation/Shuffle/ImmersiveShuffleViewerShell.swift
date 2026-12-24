@@ -206,7 +206,7 @@ struct ImmersiveShuffleViewerShell: View {
                     history = [cur]
                     cursor = 0
                 }
-                await env.shuffle.preloadAroundCurrent(ahead: 20, behind: 2)
+                await env.shuffle.preloadAroundCurrent(ahead: 2, behind: 0)
                 await loadCurrent(cur)
             } else {
                 await MainActor.run {
@@ -258,7 +258,7 @@ struct ImmersiveShuffleViewerShell: View {
                     history.append(next)
                     cursor += 1
                 }
-                await env.shuffle.preloadAroundCurrent(ahead: 20, behind: 2)
+                await env.shuffle.preloadAroundCurrent(ahead: 2, behind: 0)
                 await loadCurrent(next)
             }
         } catch {}

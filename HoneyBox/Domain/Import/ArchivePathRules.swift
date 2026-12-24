@@ -37,4 +37,40 @@ enum ArchivePathRules: Sendable {
         guard let fileName = parts.last else { return nil }
         return (Array(parts.dropLast()), fileName)
     }
+
+    /// Reject absolute paths and `..` segments (zip-slip).
+    nonisolated static func isUnsafeArchivePath(_ path: String) -> Bool {
+        let normalized = path.replacingOccurrences(of: "\\", with: "/")
+        if normalized.hasPrefix("/") { return true }
+        if normalized.contains(":") { return true }
+        let parts = normalized.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        return parts.contains("..")
+    }
+
+    /// Resolve `entryPath` under `root`, throwing if it would escape the root.
+    nonisolated static func destinationURL(root: URL, entryPath: String) throws -> URL {
+        guard !isUnsafeArchivePath(entryPath) else {
+            throw ArchivePathError.pathEscapesRoot(entryPath)
+        }
+        let normalized = entryPath.replacingOccurrences(of: "\\", with: "/")
+        let dest = root.appendingPathComponent(normalized, isDirectory: false).standardizedFileURL
+        let rootPath = root.standardizedFileURL.path
+        let destPath = dest.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard destPath == rootPath || destPath.hasPrefix(prefix) else {
+            throw ArchivePathError.pathEscapesRoot(entryPath)
+        }
+        return dest
+    }
+}
+
+enum ArchivePathError: Error, LocalizedError {
+    case pathEscapesRoot(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .pathEscapesRoot(let path):
+            "Archive entry path is not allowed: \(path)"
+        }
+    }
 }

@@ -19,21 +19,40 @@ actor IndexService: LibraryIndexing {
         let url = StoragePaths.indexURL(root: storage.rootURL)
         if let data = storage.readDataIfPresent(at: url) {
             var loaded = try decoder.decode(IndexFile.self, from: data)
-            if loaded.schemaVersion < 2 {
-                if let cr = loaded.continueReading {
-                    let key = Self.globalAlbumKey(authorId: cr.authorId, albumId: cr.albumId)
-                    loaded.continueReadingProgress[key] = cr.imageIndex
-                    loaded.continueReading = nil
-                }
-                loaded.schemaVersion = 2
-            }
-            if loaded.schemaVersion < PersistenceSchema.currentIndexVersion {
-                loaded.schemaVersion = PersistenceSchema.currentIndexVersion
-            }
+            let migrated = Self.migrateIndexInPlace(&loaded)
             self.index = loaded
+            if migrated {
+                // Write via storage directly — `persistIndex()` is actor-isolated and
+                // cannot be called from `init` under Swift 6.
+                let data = try encoder.encode(loaded)
+                try storage.atomicWrite(data, to: url)
+            }
         } else {
             self.index = .empty
         }
+    }
+
+    /// Returns `true` when the in-memory index was changed and should be persisted.
+    private nonisolated static func migrateIndexInPlace(_ loaded: inout IndexFile) -> Bool {
+        var didMigrate = false
+        if loaded.schemaVersion < 2 {
+            if let cr = loaded.continueReading {
+                let key = Self.globalAlbumKey(authorId: cr.authorId, albumId: cr.albumId)
+                loaded.continueReadingProgress[key] = cr.imageIndex
+                loaded.continueReading = nil
+            }
+            loaded.schemaVersion = 2
+            didMigrate = true
+        }
+        if loaded.schemaVersion < PersistenceSchema.currentIndexVersion {
+            loaded.schemaVersion = PersistenceSchema.currentIndexVersion
+            didMigrate = true
+        }
+        if loaded.continueReading != nil {
+            loaded.continueReading = nil
+            didMigrate = true
+        }
+        return didMigrate
     }
 
     nonisolated static func globalAlbumKey(authorId: String, albumId: String) -> String {
@@ -148,6 +167,10 @@ actor IndexService: LibraryIndexing {
     func deleteAuthorCascade(authorId: String) throws {
         let albumIds = (index.albumsByAuthor[authorId] ?? []).map(\.id)
         let albumKeys = Set(albumIds.map { Self.globalAlbumKey(authorId: authorId, albumId: $0) })
+        let dir = StoragePaths.authorDirectory(root: storage.rootURL, authorId: authorId)
+
+        // Disk first so a failed remove cannot leave a stripped in-memory index.
+        try storage.removeItem(at: dir)
 
         index.authors.removeAll { $0.id == authorId }
         index.albumsByAuthor.removeValue(forKey: authorId)
@@ -160,10 +183,14 @@ actor IndexService: LibraryIndexing {
         if index.continueReading?.authorId == authorId {
             index.continueReading = nil
         }
-
-        let dir = StoragePaths.authorDirectory(root: storage.rootURL, authorId: authorId)
-        try storage.removeItem(at: dir)
         try persistIndex()
+    }
+
+    /// Remove album from the index, then delete its directory (orphan files are better than ghost albums).
+    func deleteAlbumCascade(authorId: String, albumId: String) throws {
+        try removeAlbumSummary(authorId: authorId, albumId: albumId)
+        let dir = StoragePaths.albumDirectory(root: storage.rootURL, authorId: authorId, albumId: albumId)
+        try storage.removeItem(at: dir)
     }
 
     private func bumpAuthorAlbumCount(authorId: String, delta: Int) throws {
@@ -316,6 +343,7 @@ actor IndexService: LibraryIndexing {
     func deleteImage(authorId: String, albumId: String, fileName: String) throws {
         var meta = try loadAlbumMeta(authorId: authorId, albumId: albumId)
         meta.images.removeAll { $0 == fileName }
+        meta.importOrigins.removeValue(forKey: fileName)
         meta.updatedAt = Date()
         let ref = ImageRef(authorId: authorId, albumId: albumId, fileName: fileName)
         let imgURL = StoragePaths.imagesDirectory(root: storage.rootURL, authorId: authorId, albumId: albumId)
@@ -367,24 +395,7 @@ actor IndexService: LibraryIndexing {
             return
         }
         var loaded = try decoder.decode(IndexFile.self, from: data)
-        var didMigrate = false
-        if loaded.schemaVersion < 2 {
-            if let cr = loaded.continueReading {
-                let key = Self.globalAlbumKey(authorId: cr.authorId, albumId: cr.albumId)
-                loaded.continueReadingProgress[key] = cr.imageIndex
-                loaded.continueReading = nil
-            }
-            loaded.schemaVersion = 2
-            didMigrate = true
-        }
-        if loaded.schemaVersion < PersistenceSchema.currentIndexVersion {
-            loaded.schemaVersion = PersistenceSchema.currentIndexVersion
-            didMigrate = true
-        }
-        if loaded.continueReading != nil {
-            loaded.continueReading = nil
-            didMigrate = true
-        }
+        let didMigrate = Self.migrateIndexInPlace(&loaded)
         index = loaded
         if didMigrate {
             try persistIndex()

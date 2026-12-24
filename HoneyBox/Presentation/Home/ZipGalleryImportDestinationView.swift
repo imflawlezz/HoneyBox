@@ -183,6 +183,7 @@ struct ZipGalleryImportDestinationView: View {
             Text(message ?? "")
         }
         .onDisappear {
+            guard !isBusy else { return }
             ImportSecurityStaging.removeSessionDirectory(staged.sessionDirectory)
         }
     }

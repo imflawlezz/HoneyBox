@@ -7,6 +7,8 @@ struct SettingsView: View {
     @State private var showZipImporter = false
     @State private var showZipExportSheet = false
     @State private var zipRestorePick: ZipRestorePick?
+    @State private var pendingRestoreURL: URL?
+    @State private var showRestoreConfirm = false
     @State private var message: String?
     @State private var showMessageAlert = false
     @State private var storageStats: LibraryStorageStats?
@@ -125,10 +127,28 @@ struct SettingsView: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                zipRestorePick = ZipRestorePick(url: url)
+                pendingRestoreURL = url
+                showRestoreConfirm = true
             case .failure(let error):
                 message = error.localizedDescription
             }
+        }
+        .confirmationDialog(
+            "Replace entire library?",
+            isPresented: $showRestoreConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Replace library", role: .destructive) {
+                if let url = pendingRestoreURL {
+                    zipRestorePick = ZipRestorePick(url: url)
+                }
+                pendingRestoreURL = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingRestoreURL = nil
+            }
+        } message: {
+            Text("Restoring from a backup replaces all artists, albums, and photos on this device. This cannot be undone.")
         }
         .sheet(item: $zipRestorePick) { pick in
             ZipRestoreProgressSheet(

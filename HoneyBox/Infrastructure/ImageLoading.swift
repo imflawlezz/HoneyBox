@@ -5,6 +5,7 @@ import UIKit
 
 protocol ImageLoading: AnyObject, Sendable {
     func invalidateCaches()
+    func evict(authorId: String, albumId: String, fileName: String)
     func imageURL(authorId: String, albumId: String, fileName: String) -> URL
     func thumbnailURL(authorId: String, albumId: String, fileName: String) -> URL
     func loadThumbnailUIImage(

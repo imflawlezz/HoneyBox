@@ -99,6 +99,7 @@ final class HoneyBoxEnvironment: ObservableObject {
 
     func deleteAlbumImage(authorId: String, albumId: String, fileName: String) async throws {
         try await index.deleteImage(authorId: authorId, albumId: albumId, fileName: fileName)
+        imageLoader.evict(authorId: authorId, albumId: albumId, fileName: fileName)
         await refreshLibrarySnapshot()
     }
 
@@ -135,6 +136,13 @@ final class HoneyBoxEnvironment: ObservableObject {
 
     func removeAlbumFromLibrary(authorId: String, albumId: String) async throws {
         try await index.removeAlbumSummary(authorId: authorId, albumId: albumId)
+        await refreshLibrarySnapshot()
+    }
+
+    /// Index-first cascade delete so UI never points at a missing album directory.
+    func deleteAlbumCascade(authorId: String, albumId: String) async throws {
+        try await index.deleteAlbumCascade(authorId: authorId, albumId: albumId)
+        invalidateImageCaches()
         await refreshLibrarySnapshot()
     }
 

@@ -116,9 +116,9 @@ struct ImportDestinationView: View {
             Text(message ?? "")
         }
         .onDisappear {
-            if let stagingSessionDirectory {
-                ImportSecurityStaging.removeSessionDirectory(stagingSessionDirectory)
-            }
+            // Never tear down staging while an import is still copying files.
+            guard !isBusy, let stagingSessionDirectory else { return }
+            ImportSecurityStaging.removeSessionDirectory(stagingSessionDirectory)
         }
     }
 

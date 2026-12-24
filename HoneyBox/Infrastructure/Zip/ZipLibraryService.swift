@@ -77,15 +77,20 @@ final class ZipLibraryService: Sendable, ZipLibraryManaging {
             .appendingPathComponent("HoneyBoxRestore_\(UUID().uuidString)", isDirectory: true)
         try storage.createDirectory(at: temp)
 
-        for (i, entry) in entries.enumerated() {
-            let dest = temp.appendingPathComponent(entry.path)
-            if entry.type == .directory {
-                try storage.createDirectory(at: dest)
-            } else {
-                try storage.createDirectory(at: dest.deletingLastPathComponent())
-                _ = try archive.extract(entry, to: dest)
+        do {
+            for (i, entry) in entries.enumerated() {
+                let dest = try ArchivePathRules.destinationURL(root: temp, entryPath: entry.path)
+                if entry.type == .directory {
+                    try storage.createDirectory(at: dest)
+                } else {
+                    try storage.createDirectory(at: dest.deletingLastPathComponent())
+                    _ = try archive.extract(entry, to: dest)
+                }
+                await MainActor.run { onProgress?(.extracting, i + 1, extractTotal, entry.path) }
             }
-            await MainActor.run { onProgress?(.extracting, i + 1, extractTotal, entry.path) }
+        } catch {
+            try? storage.removeItem(at: temp)
+            throw error
         }
 
         let idx = temp.appendingPathComponent(StoragePaths.indexFileName)
@@ -101,26 +106,48 @@ final class ZipLibraryService: Sendable, ZipLibraryManaging {
 
         let root = storage.rootURL
         let fm = FileManager.default
-        let movedItems = try fm.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil).sorted {
-            $0.lastPathComponent < $1.lastPathComponent
-        }
-        let n = movedItems.count
-        let installTotal = max(1, n + 1)
+        let backup = root.deletingLastPathComponent()
+            .appendingPathComponent("HoneyBoxPreRestore_\(UUID().uuidString)", isDirectory: true)
+        try storage.createDirectory(at: backup)
 
-        await MainActor.run { onProgress?(.installing, 0, installTotal, "Removing existing library…") }
-        try clearStorageRootKeepingParent(root)
-
-        for (i, url) in movedItems.enumerated() {
-            let dest = root.appendingPathComponent(url.lastPathComponent)
-            if fm.fileExists(atPath: dest.path) {
-                try fm.removeItem(at: dest)
-            }
+        // Move live library aside first so a failed install can be rolled back.
+        let liveChildren = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        await MainActor.run { onProgress?(.installing, 0, max(1, liveChildren.count + 2), "Backing up existing library…") }
+        for url in liveChildren {
+            let dest = backup.appendingPathComponent(url.lastPathComponent)
             try fm.moveItem(at: url, to: dest)
-            await MainActor.run {
-                onProgress?(.installing, i + 1, installTotal, url.lastPathComponent)
-            }
         }
-        try? storage.removeItem(at: temp)
+
+        do {
+            let movedItems = try fm.contentsOfDirectory(at: temp, includingPropertiesForKeys: nil).sorted {
+                $0.lastPathComponent < $1.lastPathComponent
+            }
+            let installTotal = max(1, movedItems.count + 1)
+            for (i, url) in movedItems.enumerated() {
+                let dest = root.appendingPathComponent(url.lastPathComponent)
+                if fm.fileExists(atPath: dest.path) {
+                    try fm.removeItem(at: dest)
+                }
+                try fm.moveItem(at: url, to: dest)
+                await MainActor.run {
+                    onProgress?(.installing, i + 1, installTotal, url.lastPathComponent)
+                }
+            }
+            try? storage.removeItem(at: temp)
+            try? storage.removeItem(at: backup)
+        } catch {
+            // Roll back previous library.
+            try? clearStorageRootKeepingParent(root)
+            if let backed = try? fm.contentsOfDirectory(at: backup, includingPropertiesForKeys: nil) {
+                for url in backed {
+                    let dest = root.appendingPathComponent(url.lastPathComponent)
+                    try? fm.moveItem(at: url, to: dest)
+                }
+            }
+            try? storage.removeItem(at: temp)
+            try? storage.removeItem(at: backup)
+            throw error
+        }
 
         await MainActor.run { onProgress?(.finalizing, 0, 1, "Reloading index…") }
         try await indexService.reloadFromDisk()

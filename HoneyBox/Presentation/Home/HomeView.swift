@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 private enum ImportFilePickerIntent: Equatable {
@@ -115,11 +116,11 @@ struct HomeView: View {
             isPreparingImport = true
             Task {
                 do {
-                    let urls = try await exportPhotoItemsToTempFiles(newValue)
+                    let (urls, sessionDir) = try await exportPhotoItemsToTempFiles(newValue)
                     await MainActor.run {
                         pendingPhotoItems = []
                         isPreparingImport = false
-                        importPayload = HomeImportPayload(id: UUID(), urls: urls, stagingSessionDirectory: nil)
+                        importPayload = HomeImportPayload(id: UUID(), urls: urls, stagingSessionDirectory: sessionDir)
                     }
                 } catch {
                     await MainActor.run {
@@ -143,8 +144,10 @@ struct HomeView: View {
                 env: env,
                 fileURLs: payload.urls,
                 stagingSessionDirectory: payload.stagingSessionDirectory,
-                onComplete: { _ in
+                onComplete: { summary in
                     importPayload = nil
+                    importMessage = summary
+                    showImportAlert = true
                 }
             )
         }
@@ -152,8 +155,10 @@ struct HomeView: View {
             ZipGalleryImportDestinationView(
                 env: env,
                 staged: payload.staged,
-                onComplete: { _ in
+                onComplete: { summary in
                     zipGalleryImportPayload = nil
+                    importMessage = summary
+                    showImportAlert = true
                 }
             )
         }
@@ -303,9 +308,10 @@ struct HomeView: View {
         }
     }
 
-    private func exportPhotoItemsToTempFiles(_ items: [PhotosPickerItem]) async throws -> [URL] {
+    private func exportPhotoItemsToTempFiles(_ items: [PhotosPickerItem]) async throws -> (urls: [URL], sessionDirectory: URL) {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("HoneyBoxPhotoImports", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         var slots = Array<URL?>(repeating: nil, count: items.count)
@@ -319,8 +325,14 @@ struct HomeView: View {
                     let ext = preferredExtension(for: item)
                     group.addTask {
                         guard let data = try await item.loadTransferable(type: Data.self) else { return (i, nil) }
-                        let url = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
-                        try data.write(to: url, options: [.atomic])
+                        // Prefer JPEG over HEIC so ImportService accepts the file.
+                        let writeExt = (ext == "heic" || ext == "heif") ? "jpg" : ext
+                        let url = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension(writeExt)
+                        if writeExt == "jpg", let ui = UIImage(data: data), let jpeg = ui.jpegData(compressionQuality: 0.92) {
+                            try jpeg.write(to: url, options: [.atomic])
+                        } else {
+                            try data.write(to: url, options: [.atomic])
+                        }
                         return (i, url)
                     }
                 }
@@ -330,7 +342,7 @@ struct HomeView: View {
             }
             start = end
         }
-        return slots.compactMap { $0 }
+        return (slots.compactMap { $0 }, dir)
     }
 
     private func preferredExtension(for item: PhotosPickerItem) -> String {
@@ -430,15 +442,17 @@ struct HomeView: View {
                     .font(.title3.bold())
                     .foregroundStyle(.secondary)
                 Spacer()
-                NavigationLink {
-                    AlbumBrowserListView(env: env, title: title, items: allItems)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("More")
-                        Image(systemName: "arrow.right")
-                            .font(.caption.weight(.semibold))
+                if !allItems.isEmpty {
+                    NavigationLink {
+                        AlbumBrowserListView(env: env, title: title, items: allItems)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("More")
+                            Image(systemName: "arrow.right")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .font(.subheadline.weight(.semibold))
                     }
-                    .font(.subheadline.weight(.semibold))
                 }
             }
 
@@ -637,12 +651,16 @@ fileprivate struct ContinueReadingHistoryView: View {
     @ObservedObject var env: HoneyBoxEnvironment
     let title: String
     let items: [HomeContinueReadingItem]
-    @State private var stableItems: [HomeContinueReadingItem] = []
+
+    private var liveItems: [HomeContinueReadingItem] {
+        let live = HomeContinueReadingItem.items(from: env.librarySnapshot, limit: max(items.count, 50))
+        return live.isEmpty ? items : live
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                ForEach(stableItems.isEmpty ? items : stableItems) { item in
+                ForEach(liveItems) { item in
                     NavigationLink {
                         ImageViewerEntryView(
                             env: env,
@@ -671,11 +689,6 @@ fileprivate struct ContinueReadingHistoryView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if stableItems.isEmpty {
-                stableItems = items
-            }
-        }
     }
 }
 

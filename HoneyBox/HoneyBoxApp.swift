@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 @main
 struct HoneyBoxApp: App {
@@ -19,6 +20,9 @@ struct HoneyBoxApp: App {
                 if let env {
                     MainTabView(env: env)
                         .environmentObject(lock)
+                        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                            env.invalidateImageCaches()
+                        }
                 } else if let bootstrapError {
                     ContentUnavailableView(
                         "Couldn’t start HoneyBox",
