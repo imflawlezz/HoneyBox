@@ -32,6 +32,12 @@ protocol LibraryIndexing: Actor {
 
     func updateAlbumDisplayTitle(authorId: String, albumId: String, title: String) throws
     func updateAlbumSummaryFromMeta(authorId: String, albumId: String) throws
+    func setAlbumImportMetadata(
+        authorId: String,
+        albumId: String,
+        releaseDate: Date?,
+        importFolderKey: String?
+    ) throws
     func deleteImage(authorId: String, albumId: String, fileName: String) throws
     func setAlbumImageOrder(authorId: String, albumId: String, images: [String]) throws
 

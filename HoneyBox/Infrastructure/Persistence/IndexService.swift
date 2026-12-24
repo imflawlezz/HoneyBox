@@ -276,20 +276,41 @@ actor IndexService: LibraryIndexing {
 
     func updateAlbumSummaryFromMeta(authorId: String, albumId: String) throws {
         let meta = try loadAlbumMeta(authorId: authorId, albumId: albumId)
-        let coverThumb: String?
-        if let first = meta.images.first {
-            let stem = (first as NSString).deletingPathExtension.replacingOccurrences(of: "img_", with: "")
-            coverThumb = "thumb_\(stem).jpg"
-        } else {
-            coverThumb = nil
-        }
+        let coverThumb = AlbumCoverNaming.coverThumbnailFileName(fromOrderedImages: meta.images)
         guard let idx = index.albumsByAuthor[authorId]?.firstIndex(where: { $0.id == albumId }) else { return }
         index.albumsByAuthor[authorId]?[idx].displayTitle = meta.displayTitle
         index.albumsByAuthor[authorId]?[idx].imageCount = meta.images.count
         index.albumsByAuthor[authorId]?[idx].coverThumbnailFileName = coverThumb
         index.albumsByAuthor[authorId]?[idx].updatedAt = meta.updatedAt
         index.albumsByAuthor[authorId]?[idx].lastOpenedAt = meta.lastOpenedAt
+        index.albumsByAuthor[authorId]?[idx].order = meta.order
         try persistIndex()
+    }
+
+    func setAlbumImportMetadata(
+        authorId: String,
+        albumId: String,
+        releaseDate: Date?,
+        importFolderKey: String?
+    ) throws {
+        var meta = try loadAlbumMeta(authorId: authorId, albumId: albumId)
+        var changed = false
+        if meta.importFolderKey == nil, let importFolderKey {
+            meta.importFolderKey = importFolderKey
+            changed = true
+        }
+        if meta.releaseDate == nil, let releaseDate {
+            meta.releaseDate = releaseDate
+            changed = true
+        }
+        if meta.schemaVersion < PersistenceSchema.currentAlbumMetaVersion {
+            meta.schemaVersion = PersistenceSchema.currentAlbumMetaVersion
+            changed = true
+        }
+        guard changed else { return }
+        meta.updatedAt = Date()
+        try saveAlbumMeta(meta, authorId: authorId, albumId: albumId)
+        try updateAlbumSummaryFromMeta(authorId: authorId, albumId: albumId)
     }
 
     func deleteImage(authorId: String, albumId: String, fileName: String) throws {
@@ -345,6 +366,28 @@ actor IndexService: LibraryIndexing {
             index = .empty
             return
         }
-        index = try decoder.decode(IndexFile.self, from: data)
+        var loaded = try decoder.decode(IndexFile.self, from: data)
+        var didMigrate = false
+        if loaded.schemaVersion < 2 {
+            if let cr = loaded.continueReading {
+                let key = Self.globalAlbumKey(authorId: cr.authorId, albumId: cr.albumId)
+                loaded.continueReadingProgress[key] = cr.imageIndex
+                loaded.continueReading = nil
+            }
+            loaded.schemaVersion = 2
+            didMigrate = true
+        }
+        if loaded.schemaVersion < PersistenceSchema.currentIndexVersion {
+            loaded.schemaVersion = PersistenceSchema.currentIndexVersion
+            didMigrate = true
+        }
+        if loaded.continueReading != nil {
+            loaded.continueReading = nil
+            didMigrate = true
+        }
+        index = loaded
+        if didMigrate {
+            try persistIndex()
+        }
     }
 }

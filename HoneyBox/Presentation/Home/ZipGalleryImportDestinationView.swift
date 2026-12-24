@@ -3,12 +3,9 @@ import SwiftUI
 struct ZipGalleryImportDestinationView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var env: HoneyBoxEnvironment
-    let extractedImageURLs: [URL]
-    let stagingSessionDirectory: URL
-    let suggestedGalleryTitle: String
+    let staged: StagedGalleryImport
     let onComplete: (String) -> Void
 
-    @State private var galleryTitle: String
     @State private var selection: String = "__new__"
     @State private var newArtistName: String = ""
     @State private var isBusy = false
@@ -23,45 +20,105 @@ struct ZipGalleryImportDestinationView: View {
 
     init(
         env: HoneyBoxEnvironment,
-        extractedImageURLs: [URL],
-        stagingSessionDirectory: URL,
-        suggestedGalleryTitle: String,
+        staged: StagedGalleryImport,
         onComplete: @escaping (String) -> Void
     ) {
         self.env = env
-        self.extractedImageURLs = extractedImageURLs
-        self.stagingSessionDirectory = stagingSessionDirectory
-        self.suggestedGalleryTitle = suggestedGalleryTitle
+        self.staged = staged
         self.onComplete = onComplete
-        _galleryTitle = State(initialValue: suggestedGalleryTitle)
+
+        let suggested = staged.manifest.primarySuggestedAuthorName
+            ?? (staged.manifest.needsAuthorSelection ? staged.manifest.packageBaseName : nil)
+        if let suggested, !suggested.isEmpty {
+            _newArtistName = State(initialValue: suggested)
+            if let match = env.librarySnapshot.authors.first(where: {
+                $0.name.caseInsensitiveCompare(suggested) == .orderedSame
+            }) {
+                _selection = State(initialValue: match.id)
+            } else {
+                _selection = State(initialValue: "__new__")
+            }
+        }
+    }
+
+    private var albumCount: Int {
+        staged.manifest.authors.reduce(0) { $0 + $1.albums.count }
+    }
+
+    private var inferredAuthors: [String] {
+        staged.manifest.authors.compactMap(\.suggestedName).filter { !$0.isEmpty }
+    }
+
+    private var needsManualAuthor: Bool {
+        staged.manifest.needsAuthorSelection || inferredAuthors.isEmpty
     }
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Images from .zip") {
-                    Text("\(extractedImageURLs.count)")
+                LabeledContent("Images") {
+                    Text("\(staged.manifest.totalImageCount)")
+                        .foregroundStyle(.secondary)
+                }
+                LabeledContent("Albums") {
+                    Text("\(albumCount)")
+                        .foregroundStyle(.secondary)
+                }
+                if !inferredAuthors.isEmpty {
+                    LabeledContent("Detected artists") {
+                        Text(inferredAuthors.joined(separator: ", "))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            } footer: {
+                Text(previewFooter)
+            }
+
+            if needsManualAuthor {
+                Section("Artist") {
+                    Picker("Artist", selection: $selection) {
+                        Text("New artist…").tag("__new__")
+                        ForEach(env.librarySnapshot.authors) { a in
+                            Text(a.name).tag(a.id)
+                        }
+                    }
+
+                    if selection == "__new__" {
+                        TextField("New artist name", text: $newArtistName)
+                            .textInputAutocapitalization(.words)
+                            .disableAutocorrection(true)
+                    }
+                }
+            } else {
+                Section("Artists") {
+                    Text("Will match or create: \(inferredAuthors.joined(separator: ", "))")
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Section("Gallery") {
-                TextField("Gallery name", text: $galleryTitle)
-                    .textInputAutocapitalization(.words)
-            }
-
-            Section("Artist") {
-                Picker("Artist", selection: $selection) {
-                    Text("New artist…").tag("__new__")
-                    ForEach(env.librarySnapshot.authors) { a in
-                        Text(a.name).tag(a.id)
+            if !staged.manifest.authors.isEmpty {
+                Section("Albums preview") {
+                    ForEach(previewAlbums.prefix(12), id: \.id) { row in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.title)
+                                if let author = row.author {
+                                    Text(author)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Text("\(row.count)")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
                     }
-                }
-
-                if selection == "__new__" {
-                    TextField("New artist name", text: $newArtistName)
-                        .textInputAutocapitalization(.words)
-                        .disableAutocorrection(true)
+                    if previewAlbums.count > 12 {
+                        Text("+\(previewAlbums.count - 12) more…")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -103,7 +160,7 @@ struct ZipGalleryImportDestinationView: View {
                 }
             }
         }
-        .navigationTitle("Import gallery from .zip")
+        .navigationTitle("Import from .zip")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -117,7 +174,7 @@ struct ZipGalleryImportDestinationView: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isBusy || extractedImageURLs.isEmpty || !canImport)
+                .disabled(isBusy || staged.manifest.totalImageCount == 0 || !canImport)
             }
         }
         .alert("Import", isPresented: $showAlert) {
@@ -126,42 +183,88 @@ struct ZipGalleryImportDestinationView: View {
             Text(message ?? "")
         }
         .onDisappear {
-            ImportSecurityStaging.removeSessionDirectory(stagingSessionDirectory)
+            ImportSecurityStaging.removeSessionDirectory(staged.sessionDirectory)
         }
     }
 
-    private var canImport: Bool {
-        let t = galleryTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return false }
-        if selection == "__new__" {
-            return !newArtistName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var previewFooter: String {
+        "Folders become albums. Date folders (YYYY-MM-DD) get a release date. Re-importing skips images already in the library."
+    }
+
+    private struct PreviewAlbum: Identifiable {
+        var id: String
+        var title: String
+        var author: String?
+        var count: Int
+    }
+
+    private var previewAlbums: [PreviewAlbum] {
+        var rows: [PreviewAlbum] = []
+        for author in staged.manifest.authors {
+            for album in author.albums {
+                rows.append(
+                    PreviewAlbum(
+                        id: "\(author.suggestedName ?? "_")/\(album.importFolderKey)",
+                        title: album.displayTitle,
+                        author: author.suggestedName,
+                        count: album.images.count
+                    )
+                )
+            }
         }
-        return env.librarySnapshot.authors.contains(where: { $0.id == selection })
+        return rows
+    }
+
+    private var canImport: Bool {
+        if needsManualAuthor {
+            if selection == "__new__" {
+                return !newArtistName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            return env.librarySnapshot.authors.contains(where: { $0.id == selection })
+        }
+        return !inferredAuthors.isEmpty
     }
 
     private func runImport() async {
         isBusy = true
         copyDone = 0
-        copyTotal = max(1, extractedImageURLs.count)
+        copyTotal = max(1, staged.manifest.totalImageCount)
         thumbDone = 0
-        thumbTotal = max(1, extractedImageURLs.count)
+        thumbTotal = max(1, staged.manifest.totalImageCount)
         activePhase = .copying
         importStatus = "Starting…"
         defer { isBusy = false }
+
         do {
-            let authorId: String
-            if selection == "__new__" {
-                let name = newArtistName.trimmingCharacters(in: .whitespacesAndNewlines)
-                authorId = try await env.createAuthor(displayName: name)
+            let fallbackAuthorId: String?
+            if needsManualAuthor {
+                if selection == "__new__" {
+                    let name = newArtistName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    fallbackAuthorId = try await env.createAuthor(displayName: name)
+                } else {
+                    fallbackAuthorId = selection
+                }
             } else {
-                authorId = selection
+                fallbackAuthorId = nil
             }
 
-            let title = galleryTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            let report = try await env.importNewGallery(
-                authorId: authorId,
-                displayTitle: title,
-                fileURLs: extractedImageURLs,
+            var authorIds: [String] = []
+            authorIds.reserveCapacity(staged.manifest.authors.count)
+            for plan in staged.manifest.authors {
+                if let name = plan.suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !name.isEmpty
+                {
+                    authorIds.append(try await env.resolveAuthor(named: name))
+                } else if let fallbackAuthorId {
+                    authorIds.append(fallbackAuthorId)
+                } else {
+                    throw ImportGalleryError.authorRequired
+                }
+            }
+
+            let report = try await env.importHierarchical(
+                staged: staged,
+                authorIds: authorIds,
                 onProgress: { phase, done, total, msg in
                     activePhase = phase
                     if phase == .copying {
@@ -174,8 +277,12 @@ struct ZipGalleryImportDestinationView: View {
                     importStatus = msg
                 }
             )
-            let summary = report.messages.first ?? "Imported \(report.importedImages) image(s)."
-            onComplete(summary)
+
+            let summary = report.messages.prefix(3).joined(separator: "\n")
+            let fallback = "Imported \(report.importedImages) image(s)"
+                + (report.skippedDuplicates > 0 ? ", skipped \(report.skippedDuplicates) duplicate(s)" : "")
+                + "."
+            onComplete(summary.isEmpty ? fallback : summary)
             dismiss()
         } catch {
             message = error.localizedDescription

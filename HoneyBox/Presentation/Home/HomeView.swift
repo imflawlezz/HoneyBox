@@ -151,9 +151,7 @@ struct HomeView: View {
         .navigationDestination(item: $zipGalleryImportPayload) { payload in
             ZipGalleryImportDestinationView(
                 env: env,
-                extractedImageURLs: payload.extractedImageURLs,
-                stagingSessionDirectory: payload.stagingSessionDirectory,
-                suggestedGalleryTitle: payload.suggestedGalleryTitle,
+                staged: payload.staged,
                 onComplete: { _ in
                     zipGalleryImportPayload = nil
                 }
@@ -277,18 +275,16 @@ struct HomeView: View {
                 await MainActor.run {
                     isPreparingImport = false
                     switch prepared {
-                    case .looseOrderedGallery(let files, let sessionDir, let suggested):
+                    case .hierarchical(let staged):
                         zipGalleryImportPayload = HomeZipGalleryImportPayload(
                             id: UUID(),
-                            extractedImageURLs: files,
-                            stagingSessionDirectory: sessionDir,
-                            suggestedGalleryTitle: suggested
+                            staged: staged
                         )
-                    case .honeyBoxNumbered(let files, let sessionDir):
+                    case .honeyBoxNumbered(let numbered):
                         importPayload = HomeImportPayload(
                             id: UUID(),
-                            urls: files,
-                            stagingSessionDirectory: sessionDir
+                            urls: numbered.files,
+                            stagingSessionDirectory: numbered.sessionDirectory
                         )
                     }
                 }
@@ -526,9 +522,7 @@ private struct HomeImportPayload: Identifiable, Hashable {
 
 private struct HomeZipGalleryImportPayload: Identifiable, Hashable {
     let id: UUID
-    let extractedImageURLs: [URL]
-    let stagingSessionDirectory: URL
-    let suggestedGalleryTitle: String
+    let staged: StagedGalleryImport
 
     static func == (lhs: HomeZipGalleryImportPayload, rhs: HomeZipGalleryImportPayload) -> Bool {
         lhs.id == rhs.id

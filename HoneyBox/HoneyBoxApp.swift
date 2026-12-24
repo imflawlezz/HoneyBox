@@ -11,6 +11,7 @@ import SwiftUI
 struct HoneyBoxApp: App {
     @StateObject private var lock = AppLockManager()
     @State private var env: HoneyBoxEnvironment?
+    @State private var bootstrapError: String?
 
     var body: some Scene {
         WindowGroup {
@@ -18,17 +19,24 @@ struct HoneyBoxApp: App {
                 if let env {
                     MainTabView(env: env)
                         .environmentObject(lock)
+                } else if let bootstrapError {
+                    ContentUnavailableView(
+                        "Couldn’t start HoneyBox",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text(bootstrapError)
+                    )
                 } else {
                     ProgressView("Starting HoneyBox…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .task {
-                guard env == nil else { return }
+                guard env == nil, bootstrapError == nil else { return }
                 do {
                     lock.refreshLockStateForLaunch()
                     env = try await HoneyBoxEnvironment.bootstrap()
                 } catch {
+                    bootstrapError = error.localizedDescription
                 }
             }
         }

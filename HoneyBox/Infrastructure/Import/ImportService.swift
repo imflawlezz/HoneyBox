@@ -37,10 +37,6 @@ final class ImportProgressReporter: @unchecked Sendable {
         await report(.thumbnails, thumbDone, max(1, thumbTotal), "Generating thumbnails…")
     }
 
-    func thumbStatus(_ message: String) async {
-        await report(.thumbnails, thumbDone, max(1, thumbTotal), message)
-    }
-
     func finish(_ message: String) async {
         if thumbTotal > 0 {
             thumbDone = thumbTotal
@@ -87,6 +83,8 @@ final class ImportService: Sendable, LibraryImporting {
         }
     }
 
+    // MARK: - Numbered / loose file import
+
     func importFiles(
         authorId: String,
         fileURLs: [URL],
@@ -102,7 +100,6 @@ final class ImportService: Sendable, LibraryImporting {
 
         var parsed: [ImportParsedFile] = []
         var loose: [URL] = []
-        let allowedLooseExts: Set<String> = ["jpg", "jpeg", "png", "webp", "gif"]
         for url in fileURLs {
             let name = url.lastPathComponent
             guard let match = Self.fileNameRegex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
@@ -114,7 +111,10 @@ final class ImportService: Sendable, LibraryImporting {
                   let imageNum = Int(name[r2])
             else {
                 let ext = url.pathExtension.lowercased()
-                if allowedLooseExts.contains(ext) || allowedLooseExts.contains(ext == "jpeg" ? "jpg" : ext) {
+                let norm = ext == "jpeg" ? "jpg" : ext
+                if ArchivePathRules.allowedImageExtensions.contains(norm)
+                    || ArchivePathRules.allowedImageExtensions.contains(ext)
+                {
                     loose.append(url)
                 } else {
                     report.skippedInvalidNames += 1
@@ -126,7 +126,9 @@ final class ImportService: Sendable, LibraryImporting {
         }
 
         let workUnits = parsed.count + loose.count
-        let progress: ImportProgressReporter? = onProgress.map { cb in ImportProgressReporter(copyTotal: workUnits, onProgress: cb) }
+        let progress: ImportProgressReporter? = onProgress.map { cb in
+            ImportProgressReporter(copyTotal: workUnits, onProgress: cb)
+        }
 
         let grouped = Dictionary(grouping: parsed, by: \.albumNum)
         for (albumNum, items) in grouped.sorted(by: { $0.key < $1.key }) {
@@ -144,11 +146,18 @@ final class ImportService: Sendable, LibraryImporting {
 
         if !loose.isEmpty {
             let (albumId, displayTitle, order) = await nextLooseAlbumId(authorId: authorId)
-            try await ensureAlbumMeta(authorId: authorId, albumId: albumId, order: order, displayTitle: displayTitle)
+            try await ensureAlbumMeta(
+                authorId: authorId,
+                albumId: albumId,
+                order: order,
+                displayTitle: displayTitle,
+                releaseDate: nil,
+                importFolderKey: nil
+            )
             let looseReport = try await appendLooseImagesInternal(
                 authorId: authorId,
                 albumId: albumId,
-                fileURLs: loose,
+                items: loose.map { LooseImportItem(url: $0, originKey: $0.lastPathComponent) },
                 progress: progress
             )
             report.importedImages += looseReport.importedImages
@@ -177,18 +186,174 @@ final class ImportService: Sendable, LibraryImporting {
         let nextOrder = (existingOrders.max() ?? 0) + 1
         let albumId = "import_\(Int(Date().timeIntervalSince1970))_\(UUID().uuidString.prefix(6))"
 
-        let progress: ImportProgressReporter? = onProgress.map { ImportProgressReporter(copyTotal: fileURLs.count, onProgress: $0) }
-        try await ensureAlbumMeta(authorId: authorId, albumId: albumId, order: nextOrder, displayTitle: title)
+        let progress: ImportProgressReporter? = onProgress.map {
+            ImportProgressReporter(copyTotal: fileURLs.count, onProgress: $0)
+        }
+        try await ensureAlbumMeta(
+            authorId: authorId,
+            albumId: albumId,
+            order: nextOrder,
+            displayTitle: title,
+            releaseDate: AlbumDateParser.releaseDate(from: title),
+            importFolderKey: AlbumIdentity.importFolderKey(from: title)
+        )
         var report = try await appendLooseImagesInternal(
             authorId: authorId,
             albumId: albumId,
-            fileURLs: fileURLs,
+            items: fileURLs.map { LooseImportItem(url: $0, originKey: $0.lastPathComponent) },
             progress: progress
         )
         report.messages = ["Created “\(title)” with \(report.importedImages) image(s)."]
         await progress?.finish("Done")
         return report
     }
+
+    func appendLooseImages(authorId: String, albumId: String, fileURLs: [URL]) async throws -> ImportReport {
+        try await appendLooseImagesInternal(
+            authorId: authorId,
+            albumId: albumId,
+            items: fileURLs.map { LooseImportItem(url: $0, originKey: $0.lastPathComponent) },
+            progress: nil
+        )
+    }
+
+    // MARK: - Hierarchical zip / folder import
+
+    func importHierarchical(
+        staged: StagedGalleryImport,
+        authorIds: [String],
+        onProgress: (@MainActor (ImportProgressPhase, Int, Int, String) -> Void)? = nil
+    ) async throws -> ImportReport {
+        precondition(
+            authorIds.count == staged.manifest.authors.count,
+            "authorIds must align with manifest.authors"
+        )
+        let totalImages = max(1, staged.manifest.totalImageCount)
+        let progress = ImportProgressReporter(copyTotal: totalImages, onProgress: onProgress)
+        var report = ImportReport(
+            importedImages: 0,
+            skippedInvalidNames: 0,
+            skippedDuplicates: 0,
+            albumsTouched: [],
+            messages: []
+        )
+
+        for (authorPlan, authorId) in zip(staged.manifest.authors, authorIds) {
+            for albumPlan in authorPlan.albums {
+                let albumId = try await resolveOrCreateAlbum(
+                    authorId: authorId,
+                    plan: albumPlan
+                )
+                let items: [LooseImportItem] = albumPlan.images.compactMap { source in
+                    guard let url = staged.stagedFilesByRelativePath[source.relativePath]
+                            ?? staged.stagedFilesByRelativePath[source.relativePath.replacingOccurrences(of: "\\", with: "/")]
+                    else { return nil }
+                    return LooseImportItem(url: url, originKey: source.relativePath)
+                }
+                let albumReport = try await appendLooseImagesInternal(
+                    authorId: authorId,
+                    albumId: albumId,
+                    items: items,
+                    progress: progress,
+                    preferredOrder: true
+                )
+                report.importedImages += albumReport.importedImages
+                report.skippedDuplicates += albumReport.skippedDuplicates
+                report.skippedInvalidNames += albumReport.skippedInvalidNames
+                report.albumsTouched.formUnion(albumReport.albumsTouched)
+                if albumReport.importedImages > 0 {
+                    report.messages.append(
+                        "“\(albumPlan.displayTitle)”: +\(albumReport.importedImages) image(s)"
+                            + (albumReport.skippedDuplicates > 0
+                               ? " (\(albumReport.skippedDuplicates) already present)"
+                               : "")
+                    )
+                } else if albumReport.skippedDuplicates > 0 {
+                    report.messages.append(
+                        "“\(albumPlan.displayTitle)”: skipped \(albumReport.skippedDuplicates) duplicate(s)"
+                    )
+                }
+            }
+        }
+
+        if report.messages.isEmpty {
+            report.messages.append(
+                "Imported \(report.importedImages) image(s) across \(report.albumsTouched.count) album(s)."
+            )
+        }
+        await progress.finish("Done")
+        return report
+    }
+
+    /// Find an existing album by stable id / import folder key / title, or create one.
+    private func resolveOrCreateAlbum(authorId: String, plan: GalleryAlbumPlan) async throws -> String {
+        let snap = await index.snapshot()
+        let existing = snap.albumsByAuthor[authorId] ?? []
+        let stableId = plan.stableAlbumId
+
+        if existing.contains(where: { $0.id == stableId }) {
+            try await ensureAlbumMeta(
+                authorId: authorId,
+                albumId: stableId,
+                order: orderForAlbum(plan: plan, existing: existing, albumId: stableId),
+                displayTitle: plan.displayTitle,
+                releaseDate: plan.releaseDate,
+                importFolderKey: plan.importFolderKey
+            )
+            return stableId
+        }
+
+        // Match prior imports that used a different id but same folder key / title.
+        for album in existing {
+            if let meta = try? await index.loadAlbumMeta(authorId: authorId, albumId: album.id) {
+                if let key = meta.importFolderKey, key == plan.importFolderKey {
+                    return album.id
+                }
+            }
+            if album.displayTitle.caseInsensitiveCompare(plan.displayTitle) == .orderedSame {
+                try await index.setAlbumImportMetadata(
+                    authorId: authorId,
+                    albumId: album.id,
+                    releaseDate: plan.releaseDate,
+                    importFolderKey: plan.importFolderKey
+                )
+                return album.id
+            }
+        }
+
+        let nextOrder = orderForNewAlbum(plan: plan, existing: existing)
+        try await ensureAlbumMeta(
+            authorId: authorId,
+            albumId: stableId,
+            order: nextOrder,
+            displayTitle: plan.displayTitle,
+            releaseDate: plan.releaseDate,
+            importFolderKey: plan.importFolderKey
+        )
+        return stableId
+    }
+
+    private func orderForAlbum(plan: GalleryAlbumPlan, existing: [AlbumSummaryDTO], albumId: String) -> Int {
+        if let found = existing.first(where: { $0.id == albumId }) {
+            return found.order
+        }
+        return orderForNewAlbum(plan: plan, existing: existing)
+    }
+
+    /// Prefer chronological order from release date when available (newer = higher order).
+    private func orderForNewAlbum(plan: GalleryAlbumPlan, existing: [AlbumSummaryDTO]) -> Int {
+        if let date = plan.releaseDate {
+            // Encode YYYYMMDD as order so date albums sort naturally by `order`.
+            let cal = Calendar(identifier: .gregorian)
+            let y = cal.component(.year, from: date)
+            let m = cal.component(.month, from: date)
+            let d = cal.component(.day, from: date)
+            return y * 10_000 + m * 100 + d
+        }
+        return (existing.map(\.order).max() ?? 0) + 1
+    }
+
+    // MARK: - Shared album writers
 
     private func nextLooseAlbumId(authorId: String) async -> (albumId: String, displayTitle: String, order: Int) {
         let snap = await index.snapshot()
@@ -198,9 +363,38 @@ final class ImportService: Sendable, LibraryImporting {
         return ("import_\(ts)", "Imported", nextOrder)
     }
 
-    private func ensureAlbumMeta(authorId: String, albumId: String, order: Int, displayTitle: String) async throws {
+    private func ensureAlbumMeta(
+        authorId: String,
+        albumId: String,
+        order: Int,
+        displayTitle: String,
+        releaseDate: Date?,
+        importFolderKey: String?
+    ) async throws {
         let metaURL = StoragePaths.albumMetaURL(root: storage.rootURL, authorId: authorId, albumId: albumId)
-        if storage.fileExists(at: metaURL) { return }
+        if let data = storage.readDataIfPresent(at: metaURL) {
+            var meta = try JSONDecoder.iso8601.decode(AlbumMetaFile.self, from: data)
+            var changed = false
+            if meta.importFolderKey == nil, let importFolderKey {
+                meta.importFolderKey = importFolderKey
+                changed = true
+            }
+            if meta.releaseDate == nil, let releaseDate {
+                meta.releaseDate = releaseDate
+                changed = true
+            }
+            if meta.schemaVersion < PersistenceSchema.currentAlbumMetaVersion {
+                meta.schemaVersion = PersistenceSchema.currentAlbumMetaVersion
+                changed = true
+            }
+            if changed {
+                meta.updatedAt = Date()
+                try storage.atomicWrite(try metaEncoder().encode(meta), to: metaURL)
+                try await index.updateAlbumSummaryFromMeta(authorId: authorId, albumId: albumId)
+            }
+            return
+        }
+
         let now = Date()
         let meta = AlbumMetaFile(
             schemaVersion: PersistenceSchema.currentAlbumMetaVersion,
@@ -210,10 +404,12 @@ final class ImportService: Sendable, LibraryImporting {
             createdAt: now,
             updatedAt: now,
             lastOpenedAt: nil,
-            images: []
+            images: [],
+            releaseDate: releaseDate,
+            importFolderKey: importFolderKey,
+            importOrigins: [:]
         )
-        let encoder = metaEncoder()
-        try storage.atomicWrite(try encoder.encode(meta), to: metaURL)
+        try storage.atomicWrite(try metaEncoder().encode(meta), to: metaURL)
 
         let summary = AlbumSummaryDTO(
             id: albumId,
@@ -230,15 +426,17 @@ final class ImportService: Sendable, LibraryImporting {
         try await index.touchRecentlyAdded(authorId: authorId, albumId: albumId)
     }
 
-    func appendLooseImages(authorId: String, albumId: String, fileURLs: [URL]) async throws -> ImportReport {
-        try await appendLooseImagesInternal(authorId: authorId, albumId: albumId, fileURLs: fileURLs, progress: nil)
+    private struct LooseImportItem: Sendable {
+        var url: URL
+        var originKey: String
     }
 
     private func appendLooseImagesInternal(
         authorId: String,
         albumId: String,
-        fileURLs: [URL],
-        progress: ImportProgressReporter?
+        items: [LooseImportItem],
+        progress: ImportProgressReporter?,
+        preferredOrder: Bool = false
     ) async throws -> ImportReport {
         var report = ImportReport(
             importedImages: 0,
@@ -247,7 +445,6 @@ final class ImportService: Sendable, LibraryImporting {
             albumsTouched: [albumId],
             messages: []
         )
-        let allowed: Set<String> = ["jpg", "jpeg", "png", "webp", "gif"]
         let imagesDir = StoragePaths.imagesDirectory(root: storage.rootURL, authorId: authorId, albumId: albumId)
         let thumbsDir = StoragePaths.thumbnailsDirectory(root: storage.rootURL, authorId: authorId, albumId: albumId)
         try storage.createDirectory(at: imagesDir)
@@ -258,54 +455,91 @@ final class ImportService: Sendable, LibraryImporting {
         var meta = try JSONDecoder.iso8601.decode(AlbumMetaFile.self, from: data)
         var slot = meta.images.map { Self.indexFromFileName($0) }.max() ?? 0
         var thumbJobs: [(source: URL, dest: URL)] = []
+        let knownOrigins = Set(meta.importOrigins.values)
 
-        for url in fileURLs {
-            let needsScope = !ImportSecurityStaging.isStagedFile(url)
-            let started = needsScope && url.startAccessingSecurityScopedResource()
-            defer { if started { url.stopAccessingSecurityScopedResource() } }
+        for item in items {
+            let needsScope = !ImportSecurityStaging.isStagedFile(item.url)
+            let started = needsScope && item.url.startAccessingSecurityScopedResource()
+            defer { if started { item.url.stopAccessingSecurityScopedResource() } }
 
-            var ext = url.pathExtension.lowercased()
+            var ext = item.url.pathExtension.lowercased()
             if ext == "jpeg" { ext = "jpg" }
-            guard allowed.contains(ext) else {
+            guard ArchivePathRules.allowedImageExtensions.contains(ext) else {
                 report.skippedInvalidNames += 1
                 await progress?.copyStep("Skipped invalid type")
                 continue
             }
+
+            if knownOrigins.contains(item.originKey)
+                || meta.importOrigins.values.contains(item.originKey)
+            {
+                report.skippedDuplicates += 1
+                await progress?.copyStep("Skipped duplicate")
+                continue
+            }
+
+            // Also skip when basename+size already matches an existing origin basename.
+            let basename = item.url.lastPathComponent
+            let srcSize = storage.fileSize(at: item.url) ?? -1
+            if srcSize >= 0,
+               meta.importOrigins.contains(where: { _, origin in
+                   (origin as NSString).lastPathComponent == basename
+               })
+            {
+                // Confirm via size against any library file that claimed this basename.
+                var isDup = false
+                for (destName, origin) in meta.importOrigins
+                where (origin as NSString).lastPathComponent == basename {
+                    let existing = imagesDir.appendingPathComponent(destName, isDirectory: false)
+                    if storage.fileExists(at: existing), storage.fileSize(at: existing) == srcSize {
+                        isDup = true
+                        break
+                    }
+                }
+                if isDup {
+                    report.skippedDuplicates += 1
+                    await progress?.copyStep("Skipped duplicate")
+                    continue
+                }
+            }
+
             slot += 1
             let destName = String(format: "img_%04d.\(ext)", slot)
             let destURL = imagesDir.appendingPathComponent(destName, isDirectory: false)
-            let thumbName = String(format: "thumb_%04d.jpg", slot)
+            let thumbName = AlbumCoverNaming.thumbnailFileName(forImageFileName: destName)
             let thumbURL = thumbsDir.appendingPathComponent(thumbName, isDirectory: false)
 
-            try transferIntoLibrary(from: url, to: destURL)
+            try transferIntoLibrary(from: item.url, to: destURL)
             thumbJobs.append((source: destURL, dest: thumbURL))
             if !meta.images.contains(destName) {
                 meta.images.append(destName)
             }
+            meta.importOrigins[destName] = item.originKey
             report.importedImages += 1
-            await progress?.copyStep("Copied \(destName)")
+            await progress?.copyStep("Copied \(basename)")
+        }
+
+        if preferredOrder, !meta.images.isEmpty {
+            // Re-order library files by the origin basename's ImageOrderKey when we have origins.
+            meta.images.sort { a, b in
+                let oa = meta.importOrigins[a].map { ($0 as NSString).lastPathComponent } ?? a
+                let ob = meta.importOrigins[b].map { ($0 as NSString).lastPathComponent } ?? b
+                return ImageOrderKey(fileName: oa) < ImageOrderKey(fileName: ob)
+            }
         }
 
         await progress?.addPlannedThumbnails(thumbJobs.count)
         try await generateThumbnails(thumbJobs, maxConcurrent: 8, progress: progress)
 
+        meta.schemaVersion = max(meta.schemaVersion, PersistenceSchema.currentAlbumMetaVersion)
         meta.updatedAt = Date()
-        let encoder = metaEncoder()
-        try storage.atomicWrite(try encoder.encode(meta), to: metaURL)
+        try storage.atomicWrite(try metaEncoder().encode(meta), to: metaURL)
 
-        let summaryId = meta.id
-        let order = meta.order
-        let coverThumb: String?
-        if let first = meta.images.first {
-            let stem = (first as NSString).deletingPathExtension.replacingOccurrences(of: "img_", with: "")
-            coverThumb = "thumb_\(stem).jpg"
-        } else {
-            coverThumb = nil
-        }
+        let coverThumb = AlbumCoverNaming.coverThumbnailFileName(fromOrderedImages: meta.images)
         let summary = AlbumSummaryDTO(
-            id: summaryId,
+            id: meta.id,
             displayTitle: meta.displayTitle,
-            order: order,
+            order: meta.order,
             imageCount: meta.images.count,
             coverThumbnailFileName: coverThumb,
             createdAt: meta.createdAt,
@@ -346,7 +580,10 @@ final class ImportService: Sendable, LibraryImporting {
                 createdAt: now,
                 updatedAt: now,
                 lastOpenedAt: nil,
-                images: []
+                images: [],
+                releaseDate: nil,
+                importFolderKey: "numbered_\(albumNumber)",
+                importOrigins: [:]
             )
         }
 
@@ -358,10 +595,17 @@ final class ImportService: Sendable, LibraryImporting {
             let started = needsScope && item.url.startAccessingSecurityScopedResource()
             defer { if started { item.url.stopAccessingSecurityScopedResource() } }
 
+            let originKey = "\(item.albumNum)_\(item.imageNum).\(item.ext)"
+            if meta.importOrigins.values.contains(originKey) {
+                report.skippedDuplicates += 1
+                await progress?.copyStep("Skipped duplicate")
+                continue
+            }
+
             slot += 1
             let destName = String(format: "img_%04d.\(item.ext)", slot)
             let destURL = imagesDir.appendingPathComponent(destName, isDirectory: false)
-            let thumbName = String(format: "thumb_%04d.jpg", slot)
+            let thumbName = AlbumCoverNaming.thumbnailFileName(forImageFileName: destName)
             let thumbURL = thumbsDir.appendingPathComponent(thumbName, isDirectory: false)
 
             let srcSize = storage.fileSize(at: item.url) ?? -1
@@ -377,6 +621,7 @@ final class ImportService: Sendable, LibraryImporting {
             if !meta.images.contains(destName) {
                 meta.images.append(destName)
             }
+            meta.importOrigins[destName] = originKey
             report.importedImages += 1
             await progress?.copyStep("Album \(albumNumber): \(destName)")
         }
@@ -384,21 +629,13 @@ final class ImportService: Sendable, LibraryImporting {
         await progress?.addPlannedThumbnails(thumbJobs.count)
         try await generateThumbnails(thumbJobs, maxConcurrent: 8, progress: progress)
 
+        meta.schemaVersion = max(meta.schemaVersion, PersistenceSchema.currentAlbumMetaVersion)
         meta.updatedAt = Date()
-        let encoder = metaEncoder()
-        let metaData = try encoder.encode(meta)
-        try storage.atomicWrite(metaData, to: metaURL)
+        try storage.atomicWrite(try metaEncoder().encode(meta), to: metaURL)
 
-        let coverThumb: String?
-        if let first = meta.images.first {
-            let stem = (first as NSString).deletingPathExtension.replacingOccurrences(of: "img_", with: "")
-            coverThumb = "thumb_\(stem).jpg"
-        } else {
-            coverThumb = nil
-        }
-
+        let coverThumb = AlbumCoverNaming.coverThumbnailFileName(fromOrderedImages: meta.images)
         let summary = AlbumSummaryDTO(
-            id: albumId,
+            id: meta.id,
             displayTitle: meta.displayTitle,
             order: albumNumber,
             imageCount: meta.images.count,
@@ -428,7 +665,12 @@ final class ImportService: Sendable, LibraryImporting {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for job in batch {
                     group.addTask {
-                        try self.images.generateThumbnailJPEG(fromImageAt: job.source, to: job.dest, maxPixel: 1024, quality: 0.88)
+                        try self.images.generateThumbnailJPEG(
+                            fromImageAt: job.source,
+                            to: job.dest,
+                            maxPixel: 1024,
+                            quality: 0.88
+                        )
                     }
                 }
                 try await group.waitForAll()

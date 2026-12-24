@@ -3,7 +3,8 @@ import Foundation
 enum PersistenceSchema: Sendable {
     nonisolated static let currentIndexVersion = 2
     nonisolated static let currentAuthorMetaVersion = 1
-    nonisolated static let currentAlbumMetaVersion = 1
+    /// v2 adds `releaseDate`, `importFolderKey`, and `importOrigins` for hierarchical imports.
+    nonisolated static let currentAlbumMetaVersion = 2
 }
 
 // MARK: - index.json
@@ -324,6 +325,12 @@ struct AlbumMetaFile: Codable, Equatable, Sendable {
     var updatedAt: Date
     var lastOpenedAt: Date?
     var images: [String]
+    /// Parsed release date from a date-named import folder (`YYYY-MM-DD`, etc.).
+    var releaseDate: Date?
+    /// Stable folder key used to match incremental zip imports.
+    var importFolderKey: String?
+    /// Maps library image file name → archive-relative origin path (or basename key) for dedupe.
+    var importOrigins: [String: String]
 
     nonisolated init(
         schemaVersion: Int,
@@ -333,7 +340,10 @@ struct AlbumMetaFile: Codable, Equatable, Sendable {
         createdAt: Date,
         updatedAt: Date,
         lastOpenedAt: Date?,
-        images: [String]
+        images: [String],
+        releaseDate: Date? = nil,
+        importFolderKey: String? = nil,
+        importOrigins: [String: String] = [:]
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -343,10 +353,14 @@ struct AlbumMetaFile: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
         self.lastOpenedAt = lastOpenedAt
         self.images = images
+        self.releaseDate = releaseDate
+        self.importFolderKey = importFolderKey
+        self.importOrigins = importOrigins
     }
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, id, order, displayTitle, createdAt, updatedAt, lastOpenedAt, images
+        case releaseDate, importFolderKey, importOrigins
     }
 
     nonisolated init(from decoder: Decoder) throws {
@@ -359,6 +373,9 @@ struct AlbumMetaFile: Codable, Equatable, Sendable {
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
         lastOpenedAt = try c.decodeIfPresent(Date.self, forKey: .lastOpenedAt)
         images = try c.decode([String].self, forKey: .images)
+        releaseDate = try c.decodeIfPresent(Date.self, forKey: .releaseDate)
+        importFolderKey = try c.decodeIfPresent(String.self, forKey: .importFolderKey)
+        importOrigins = try c.decodeIfPresent([String: String].self, forKey: .importOrigins) ?? [:]
     }
 
     nonisolated func encode(to encoder: Encoder) throws {
@@ -371,5 +388,8 @@ struct AlbumMetaFile: Codable, Equatable, Sendable {
         try c.encode(updatedAt, forKey: .updatedAt)
         try c.encodeIfPresent(lastOpenedAt, forKey: .lastOpenedAt)
         try c.encode(images, forKey: .images)
+        try c.encodeIfPresent(releaseDate, forKey: .releaseDate)
+        try c.encodeIfPresent(importFolderKey, forKey: .importFolderKey)
+        try c.encode(importOrigins, forKey: .importOrigins)
     }
 }

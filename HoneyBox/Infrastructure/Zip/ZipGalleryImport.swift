@@ -18,36 +18,14 @@ enum ZipGalleryImportError: Error, LocalizedError {
     }
 }
 
-enum ZipPreparedImport: Sendable {
-    case looseOrderedGallery(files: [URL], sessionDirectory: URL, suggestedTitle: String)
-    case honeyBoxNumbered(files: [URL], sessionDirectory: URL)
-}
-
-private struct StructuredImage: Comparable, Sendable {
-    var album: Int
-    var image: Int
-    var entry: Entry
-    var ext: String
-
-    static func < (lhs: StructuredImage, rhs: StructuredImage) -> Bool {
-        if lhs.album != rhs.album { return lhs.album < rhs.album }
-        if lhs.image != rhs.image { return lhs.image < rhs.image }
-        return false
-    }
-}
-
+/// Scans and extracts creator gallery archives into a staged hierarchical (or numbered) import.
 enum ZipGalleryImport {
-    private static let allowedExts: Set<String> = ["jpg", "jpeg", "png", "webp", "gif"]
-
-    private static let flatNameRegex = try! NSRegularExpression(
-        pattern: #"^(\d+)_(\d+)\.(jpg|jpeg|png|webp|gif)$"#,
-        options: [.caseInsensitive]
-    )
-
+    /// Prepare a gallery zip: detect HoneyBox numbered packs vs Author/Album folder trees.
+    /// Extraction is sequential (one entry at a time) to keep peak memory low for multi‑GB archives.
     static func prepareImport(
         zipURL: URL,
         onProgress: (@Sendable (Int, Int, String) -> Void)? = nil
-    ) throws -> ZipPreparedImport {
+    ) throws -> PreparedGalleryImport {
         let archive: Archive
         do {
             archive = try Archive(url: zipURL, accessMode: .read)
@@ -59,113 +37,67 @@ enum ZipGalleryImport {
             throw ZipGalleryImportError.honeyBoxBackupUseSettingsRestore
         }
 
-        let imageEntries = allImageFileEntriesInArchiveOrder(in: archive)
+        let imageEntries = allImageFileEntries(in: archive)
         guard !imageEntries.isEmpty else {
             throw ZipGalleryImportError.noImagesInArchive
         }
 
-        if let structured = tryHoneyBoxUniformLayout(entries: imageEntries) {
-            let (files, session) = try extractStructuredToStaging(archive: archive, structured: structured, onProgress: onProgress)
-            return .honeyBoxNumbered(files: files, sessionDirectory: session)
+        let paths = imageEntries.map(\.path)
+        let packageBaseName = zipURL.deletingPathExtension().lastPathComponent
+
+        if GalleryHierarchyPlanner.isUniformHoneyBoxNumberedLayout(paths: paths) {
+            let (files, session) = try extractNumberedToStaging(
+                archive: archive,
+                entries: imageEntries,
+                onProgress: onProgress
+            )
+            return .honeyBoxNumbered(StagedNumberedImport(files: files, sessionDirectory: session))
         }
 
-        let (files, session) = try extractLooseToStaging(archive: archive, entries: imageEntries, onProgress: onProgress)
-        let suggested = zipURL.deletingPathExtension().lastPathComponent
-        return .looseOrderedGallery(files: files, sessionDirectory: session, suggestedTitle: suggested)
-    }
-
-    // MARK: - Layout detection
-
-    private static func tryHoneyBoxUniformLayout(entries: [Entry]) -> [StructuredImage]? {
-        var parsed: [StructuredImage] = []
-        parsed.reserveCapacity(entries.count)
-        var seenKeys = Set<String>()
-
-        for entry in entries {
-            guard let triple = parseHoneyBoxIndices(path: entry.path) else { return nil }
-            let key = "\(triple.album)_\(triple.image)"
-            guard seenKeys.insert(key).inserted else { continue }
-            parsed.append(StructuredImage(album: triple.album, image: triple.image, entry: entry, ext: triple.ext))
-        }
-        guard !parsed.isEmpty else { return nil }
-        return parsed.sorted()
-    }
-
-    private static func parseHoneyBoxIndices(path: String) -> (album: Int, image: Int, ext: String)? {
-        let base = (path as NSString).lastPathComponent
-        let ns = base as NSString
-        let len = ns.length
-        if let match = flatNameRegex.firstMatch(in: base, range: NSRange(location: 0, length: len)),
-           match.numberOfRanges == 4,
-           let r1 = Range(match.range(at: 1), in: base),
-           let r2 = Range(match.range(at: 2), in: base),
-           let r3 = Range(match.range(at: 3), in: base),
-           let album = Int(base[r1]),
-           let image = Int(base[r2])
-        {
-            let ext = String(base[r3]).lowercased()
-            return (album, image, ext)
-        }
-
-        let parts = path.split(separator: "/").map(String.init).filter { !$0.isEmpty }
-        guard parts.count >= 2 else { return nil }
-        let dirComponent = parts[parts.count - 2]
-        let fileName = parts[parts.count - 1]
-        guard let album = Int(dirComponent) else { return nil }
-
-        let stem = (fileName as NSString).deletingPathExtension
-        guard let image = Int(stem) else { return nil }
-
-        let ext = (fileName as NSString).pathExtension.lowercased()
-        guard allowedExts.contains(ext) else { return nil }
-        return (album, image, ext)
+        let manifest = GalleryHierarchyPlanner.plan(paths: paths, packageBaseName: packageBaseName)
+        let (stagedMap, session) = try extractHierarchicalToStaging(
+            archive: archive,
+            entries: imageEntries,
+            onProgress: onProgress
+        )
+        return .hierarchical(
+            StagedGalleryImport(
+                manifest: manifest,
+                stagedFilesByRelativePath: stagedMap,
+                sessionDirectory: session
+            )
+        )
     }
 
     // MARK: - Extract
 
-    private static func extractLooseToStaging(
+    private static func makeSessionRoot() throws -> URL {
+        let session = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(ImportSecurityStaging.stagingFolderName, isDirectory: true)
+            .appendingPathComponent(session, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+
+    private static func extractNumberedToStaging(
         archive: Archive,
         entries: [Entry],
         onProgress: (@Sendable (Int, Int, String) -> Void)?
     ) throws -> (files: [URL], sessionDirectory: URL) {
-        let session = UUID().uuidString
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent(ImportSecurityStaging.stagingFolderName, isDirectory: true)
-            .appendingPathComponent(session, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-
-        let total = entries.count
-        var files: [URL] = []
-        files.reserveCapacity(total)
-
-        do {
-            for (i, entry) in entries.enumerated() {
-                let slotDir = root.appendingPathComponent(String(format: "%06d", i), isDirectory: true)
-                try FileManager.default.createDirectory(at: slotDir, withIntermediateDirectories: true)
-                let destName = (entry.path as NSString).lastPathComponent
-                let dest = slotDir.appendingPathComponent(destName, isDirectory: false)
-                _ = try archive.extract(entry, to: dest)
-                files.append(dest)
-                onProgress?(i + 1, total, destName)
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: root)
-            throw error
+        let root = try makeSessionRoot()
+        var structured: [(album: Int, image: Int, ext: String, entry: Entry)] = []
+        var seen = Set<String>()
+        for entry in entries {
+            guard let triple = GalleryHierarchyPlanner.parseHoneyBoxIndices(path: entry.path) else { continue }
+            let key = "\(triple.album)_\(triple.image)"
+            guard seen.insert(key).inserted else { continue }
+            structured.append((triple.album, triple.image, triple.ext, entry))
         }
-
-        return (files, root)
-    }
-
-    private static func extractStructuredToStaging(
-        archive: Archive,
-        structured: [StructuredImage],
-        onProgress: (@Sendable (Int, Int, String) -> Void)?
-    ) throws -> (files: [URL], sessionDirectory: URL) {
-        let session = UUID().uuidString
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent(ImportSecurityStaging.stagingFolderName, isDirectory: true)
-            .appendingPathComponent(session, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        structured.sort {
+            if $0.album != $1.album { return $0.album < $1.album }
+            return $0.image < $1.image
+        }
 
         let total = structured.count
         var files: [URL] = []
@@ -189,6 +121,36 @@ enum ZipGalleryImport {
         return (files, root)
     }
 
+    /// Extract while preserving archive-relative paths under the session directory
+    /// so hierarchical import can resolve files by `relativePath`.
+    private static func extractHierarchicalToStaging(
+        archive: Archive,
+        entries: [Entry],
+        onProgress: (@Sendable (Int, Int, String) -> Void)?
+    ) throws -> (stagedFilesByRelativePath: [String: URL], sessionDirectory: URL) {
+        let root = try makeSessionRoot()
+        let total = entries.count
+        var map: [String: URL] = [:]
+        map.reserveCapacity(total)
+
+        do {
+            for (i, entry) in entries.enumerated() {
+                let relative = entry.path.replacingOccurrences(of: "\\", with: "/")
+                let dest = root.appendingPathComponent(relative, isDirectory: false)
+                let parent = dest.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+                _ = try archive.extract(entry, to: dest)
+                map[relative] = dest
+                onProgress?(i + 1, total, (relative as NSString).lastPathComponent)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: root)
+            throw error
+        }
+
+        return (map, root)
+    }
+
     // MARK: - Archive helpers
 
     private static func looksLikeHoneyBoxFullBackup(archive: Archive) -> Bool {
@@ -208,21 +170,11 @@ enum ZipGalleryImport {
         return hasRootIndex && hasAuthorsContent
     }
 
-    private static func isJunkPath(_ path: String) -> Bool {
-        let lower = path.lowercased()
-        if lower.contains("__macosx") { return true }
-        if (path as NSString).lastPathComponent.lowercased() == ".ds_store" { return true }
-        return false
-    }
-
-    private static func allImageFileEntriesInArchiveOrder(in archive: Archive) -> [Entry] {
+    private static func allImageFileEntries(in archive: Archive) -> [Entry] {
         var out: [Entry] = []
         for entry in archive {
             guard entry.type == .file else { continue }
-            if isJunkPath(entry.path) { continue }
-            let ext = (entry.path as NSString).pathExtension.lowercased()
-            let norm = ext == "jpeg" ? "jpg" : ext
-            guard allowedExts.contains(norm) else { continue }
+            guard ArchivePathRules.isSupportedImagePath(entry.path) else { continue }
             out.append(entry)
         }
         return out

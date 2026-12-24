@@ -182,6 +182,32 @@ final class HoneyBoxEnvironment: ObservableObject {
         return report
     }
 
+    func importHierarchical(
+        staged: StagedGalleryImport,
+        authorIds: [String],
+        onProgress: (@MainActor (ImportProgressPhase, Int, Int, String) -> Void)? = nil
+    ) async throws -> ImportReport {
+        let report = try await importPipeline.importHierarchical(
+            staged: staged,
+            authorIds: authorIds,
+            onProgress: onProgress
+        )
+        await refreshLibrarySnapshot()
+        return report
+    }
+
+    /// Match an existing author by display name (case-insensitive), or create one.
+    func resolveAuthor(named name: String) async throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ImportGalleryError.authorRequired }
+        if let existing = librarySnapshot.authors.first(where: {
+            $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            return existing.id
+        }
+        return try await createAuthor(displayName: trimmed)
+    }
+
     // MARK: - Backup / restore
 
     func exportLibrary(

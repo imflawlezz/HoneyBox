@@ -28,9 +28,23 @@ Swift Package Manager resolves dependencies on first resolve; [ZIPFoundation](ht
 | Area | Role |
 |------|------|
 | `HoneyBox/App/` | App entry, environment wiring, app lock, small app-wide utilities |
-| `HoneyBox/Domain/` | Models, repository protocols, library listing types |
+| `HoneyBox/Domain/` | Models, repository protocols, pure import planners (hierarchy, dates, ordering) |
+| `HoneyBox/Domain/Import/` | Zip/folder hierarchy inference, natural image ordering, junk filtering |
 | `HoneyBox/Infrastructure/` | Storage, indexing, import pipeline, ZIP service, image loading |
 | `HoneyBox/Application/` | Cross-cutting queries (e.g. browse helpers) |
 | `HoneyBox/Presentation/` | SwiftUI: tabs, home, albums, viewer, shuffle, settings |
+| `HoneyBoxTests/` | Unit tests for import planners and ordering |
 
-On disk, the library uses an `authors/` tree, per-album `images/` and `thumbnails/`, plus a root `index.json` (see `StoragePaths`).
+### Library model
+
+**Author → Album → Images.** On disk: `authors/<authorId>/albums/<albumId>/{meta.json,images/,thumbnails/}` plus root `index.json` (see `StoragePaths`).
+
+### Zip gallery import
+
+Drop a `.zip` of `Author/Album/…` (or date albums at the root). HoneyBox:
+
+- Ignores `__MACOSX/`, `.DS_Store`, `._*` and other junk
+- Infers authors and albums from folder names (date folders become release dates)
+- Orders images with natural / `{postId}_{nnn}` sorting
+- Skips duplicates on re-import via stable album ids + origin path tracking
+- Extracts and copies one file at a time (suitable for multi‑GB archives)
