@@ -18,17 +18,34 @@ struct FeedAlbumPage: View {
         currentMedia?.isVideo == true
     }
 
-    private var metadataLines: [String] {
-        var lines: [String] = []
+    private var formattedDate: String? {
+        HoneyDateFormatting.displayDate(fromISODate: album.releaseDate)
+    }
+
+    private var displayTitle: String? {
         let title = album.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let date = album.releaseDate?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !title.isEmpty {
-            lines.append(title)
+        guard !title.isEmpty else { return nil }
+        if HoneyDateFormatting.titleIsRedundantDate(title, releaseDate: album.releaseDate) {
+            return nil
         }
-        if let date, !date.isEmpty, date != title {
-            lines.append(date)
+        return title
+    }
+
+    private var tagChips: [String] {
+        var tags: [String] = []
+        var seen = Set<String>()
+        for character in album.characters ?? [] {
+            let name = character.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty, seen.insert(name).inserted {
+                tags.append(name)
+            }
+            if let work = character.work?.name.trimmingCharacters(in: .whitespacesAndNewlines),
+               !work.isEmpty,
+               seen.insert(work).inserted {
+                tags.append(work)
+            }
         }
-        return lines
+        return tags
     }
 
     var body: some View {
@@ -37,83 +54,109 @@ struct FeedAlbumPage: View {
 
             TabView(selection: $pageIndex) {
                 ForEach(Array(album.mediaItems.enumerated()), id: \.element.id) { index, media in
-                    mediaPage(media, index: index)
+                    mediaStage(media, index: index)
                         .tag(index)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
 
             VStack(spacing: 0) {
-                topChrome
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
+                HStack(alignment: .center, spacing: 10) {
+                    authorBubble
+                    Spacer(minLength: 8)
+                    if album.mediaItems.count > 1 {
+                        pageIndicator
+                    }
+                }
 
                 Spacer(minLength: 0)
 
-                HStack(alignment: .bottom) {
-                    Spacer(minLength: 0)
+                HStack(alignment: .bottom, spacing: 12) {
+                    metadataBlock
+                    Spacer(minLength: 8)
                     sideActions
                 }
-                .padding(.horizontal, 14)
-
-                if album.mediaItems.count > 1 {
-                    pageDots
-                        .padding(.top, 14)
-                }
-
-                if let characters = album.characters, !characters.isEmpty {
-                    characterRow(characters)
-                        .padding(.top, 10)
-                }
             }
-            .padding(.bottom, 12)
-            .safeAreaPadding(.top, 4)
-            .safeAreaPadding(.bottom, 4)
+            .padding(.horizontal, 16)
+            .safeAreaPadding(.top, 10)
+            .safeAreaPadding(.bottom, 12)
         }
         .clipped()
         .contentShape(Rectangle())
     }
 
-    private var topChrome: some View {
-        HStack(alignment: .center, spacing: 12) {
-            NavigationLink {
-                AuthorDetailView(env: env, authorId: album.author?.id ?? album.authorId ?? 0)
-            } label: {
-                HStack(spacing: 10) {
-                    RemoteImageView(
-                        url: env.api.absoluteURL(for: album.author?.avatarUrl),
-                        kind: .avatar,
-                        maxPointSize: 40
-                    )
-                    .frame(width: 40, height: 40)
-                    .clipShape(Circle())
+    // MARK: - Chrome
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(album.author?.name ?? "Author")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        ForEach(metadataLines, id: \.self) { line in
-                            Text(line)
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.85))
-                                .lineLimit(1)
+    private var authorBubble: some View {
+        NavigationLink {
+            AuthorDetailView(env: env, authorId: album.author?.id ?? album.authorId ?? 0)
+        } label: {
+            HStack(spacing: 8) {
+                RemoteImageView(
+                    url: env.api.absoluteURL(for: album.author?.avatarUrl),
+                    kind: .avatar,
+                    maxPointSize: 28
+                )
+                .frame(width: 28, height: 28)
+                .clipShape(Circle())
+
+                Text(album.author?.name ?? "Author")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 12)
+            .padding(.vertical, 6)
+            .honeyGlass(.regular, in: .capsule)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var pageIndicator: some View {
+        Text("\(pageIndex + 1) / \(album.mediaItems.count)")
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .honeyGlass(.clear, in: .capsule)
+            .accessibilityLabel("Page \(pageIndex + 1) of \(album.mediaItems.count)")
+    }
+
+    private var metadataBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let formattedDate {
+                Text(formattedDate)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            if let displayTitle {
+                Text(displayTitle)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+            }
+            if !tagChips.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(tagChips, id: \.self) { tag in
+                            Text(tag)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .honeyGlass(.clear, in: .capsule)
                         }
                     }
                 }
             }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 8)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .honeyGlass(.regular, in: .rect(18))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var sideActions: some View {
-        HoneyGlassContainer(spacing: 14) {
-            VStack(spacing: 14) {
+        HoneyGlassContainer(spacing: 12) {
+            VStack(spacing: 12) {
                 feedActionButton(
                     systemImage: (album.isFavorite ?? false) ? "heart.fill" : "heart",
                     tint: (album.isFavorite ?? false) ? .red : .white
@@ -127,7 +170,7 @@ struct FeedAlbumPage: View {
                     Image(systemName: "rectangle.stack")
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 46, height: 46)
                         .honeyGlass(.interactive, in: .circle)
                 }
                 .buttonStyle(.plain)
@@ -153,65 +196,60 @@ struct FeedAlbumPage: View {
             Image(systemName: systemImage)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(tint)
-                .frame(width: 44, height: 44)
+                .frame(width: 46, height: 46)
                 .honeyGlass(.interactive, in: .circle)
         }
         .buttonStyle(.plain)
     }
 
-    private var pageDots: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<album.mediaItems.count, id: \.self) { i in
-                Capsule()
-                    .fill(i == pageIndex ? Color.white : Color.white.opacity(0.35))
-                    .frame(width: i == pageIndex ? 14 : 5, height: 4)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .honeyGlass(.clear, in: .capsule)
-    }
-
-    private func characterRow(_ characters: [CharacterSummary]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(characters) { character in
-                    Text(characterBadge(character))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .honeyGlass(.clear, in: .capsule)
-                }
-            }
-            .padding(.horizontal, 14)
-        }
-    }
+    // MARK: - Media stage (blur ambient + crisp focal)
 
     @ViewBuilder
-    private func mediaPage(_ media: MediaItem, index: Int) -> some View {
+    private func mediaStage(_ media: MediaItem, index: Int) -> some View {
         let active = isActive && pageIndex == index
-        if media.isVideo, let url = env.api.absoluteURL(for: media.fileUrl) {
-            VideoPlayerView(url: url, isActive: active, isMuted: $isMuted)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black)
-        } else {
-            RemoteImageView(
-                url: env.api.absoluteURL(for: media.fileUrl) ?? env.api.absoluteURL(for: media.thumbUrl),
-                kind: .full,
-                maxPointSize: 900,
-                contentMode: .fit
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
-        }
-    }
+        let blurURL = env.api.absoluteURL(for: media.thumbUrl)
+            ?? env.api.absoluteURL(for: media.fileUrl)
+        let fileURL = env.api.absoluteURL(for: media.fileUrl)
 
-    private func characterBadge(_ character: CharacterSummary) -> String {
-        if let work = character.work?.name {
-            return "\(character.name) · \(work)"
+        ZStack {
+            // Edge-to-edge ambient blur of the current page.
+            Group {
+                if let blurURL {
+                    RemoteImageView(
+                        url: blurURL,
+                        kind: media.thumbUrl != nil ? .thumb : .full,
+                        maxPointSize: 480,
+                        contentMode: .fill
+                    )
+                } else {
+                    Color.black
+                }
+            }
+            .scaleEffect(1.12)
+            .blur(radius: 48)
+            .overlay(Color.black.opacity(0.42))
+            .ignoresSafeArea()
+
+            // Crisp, uncropped focal content.
+            if media.isVideo, let fileURL {
+                VideoPlayerView(url: fileURL, isActive: active, isMuted: $isMuted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let fileURL {
+                RemoteImageView(
+                    url: fileURL,
+                    kind: .full,
+                    maxPointSize: 1100,
+                    contentMode: .fit
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 8)
+            } else {
+                ProgressView().tint(.white)
+            }
         }
-        return character.name
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+        .clipped()
     }
 }
 

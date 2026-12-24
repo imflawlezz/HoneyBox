@@ -111,8 +111,14 @@ final class ServerConnectionManager: ObservableObject {
             return state
         }
 
+        // Keep the previous live connection while probing so a cancelled refresh
+        // never flashes Offline or wipes the active URL.
+        let previous = state
         var lastError: String?
         for candidate in candidates {
+            if Task.isCancelled {
+                return previous
+            }
             guard let base = Self.normalizeBaseURL(candidate) else {
                 lastError = "Invalid URL: \(candidate)"
                 continue
@@ -133,11 +139,16 @@ final class ServerConnectionManager: ObservableObject {
                     lastProbeAt: Date()
                 )
                 return state
-            } catch is CancellationError {
-                return state
             } catch {
+                if TaskCancellation.isCancellation(error) {
+                    return previous
+                }
                 lastError = "\(base.host ?? candidate): \(error.localizedDescription)"
             }
+        }
+
+        if Task.isCancelled {
+            return previous
         }
 
         state = ServerConnectionState(

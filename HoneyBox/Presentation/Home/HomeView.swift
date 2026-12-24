@@ -40,8 +40,8 @@ struct HomeView: View {
                 }
             }
         }
-        .refreshable { await load(forceProbe: true) }
-        .task { await load(forceProbe: false) }
+        .refreshable { await load() }
+        .task { await load() }
         .overlay {
             if isLoading && home == nil {
                 ProgressView()
@@ -175,16 +175,34 @@ struct HomeView: View {
         }
     }
 
-    private func load(forceProbe: Bool) async {
+    /// Reloads home data. Never treats cancellation as a disconnect, never wipes
+    /// existing content on cancel, and only re-probes when there is no active URL
+    /// or a real transport error occurs.
+    private func load() async {
         isLoading = true
         defer { isLoading = false }
-        if forceProbe || env.connection.state.baseURL == nil {
-            await env.connection.probeNow(reason: "home-refresh")
+
+        if env.connection.state.baseURL == nil {
+            await env.connection.probeNow(reason: "home")
+            if Task.isCancelled { return }
         }
+
         do {
             home = try await env.api.home()
+            errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if TaskCancellation.isCancellation(error) { return }
+
+            // Real failure: re-probe fallbacks once, then retry. Keep prior `home`.
+            await env.connection.probeNow(reason: "home-retry")
+            if Task.isCancelled { return }
+            do {
+                home = try await env.api.home()
+                errorMessage = nil
+            } catch {
+                if TaskCancellation.isCancellation(error) { return }
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

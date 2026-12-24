@@ -69,11 +69,21 @@ struct AuthorsListView: View {
         do {
             if env.connection.state.baseURL == nil {
                 await env.connection.probeNow(reason: "authors")
+                if Task.isCancelled { return }
             }
             authors = try await env.api.authors()
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if TaskCancellation.isCancellation(error) { return }
+            await env.connection.probeNow(reason: "authors-retry")
+            if Task.isCancelled { return }
+            do {
+                authors = try await env.api.authors()
+                errorMessage = nil
+            } catch {
+                if TaskCancellation.isCancellation(error) { return }
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

@@ -19,7 +19,7 @@ struct FeedView: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, album in
                         FeedAlbumPage(
                             env: env,
-                            album: bindingAlbum(at: index),
+                            album: items[index],
                             isActive: index == currentIndex,
                             isMuted: $isMuted,
                             onFavorite: { await toggleFavorite(albumID: album.id) }
@@ -51,21 +51,21 @@ struct FeedView: View {
             if isLoading && items.isEmpty {
                 ProgressView().tint(.white)
             } else if items.isEmpty, errorMessage != nil {
-                EmptyStateView(title: "Feed unavailable", message: errorMessage ?? "", systemImage: "wifi.exclamationmark")
-                    .foregroundStyle(.white)
+                EmptyStateView(
+                    title: "Feed unavailable",
+                    message: errorMessage ?? "",
+                    systemImage: "wifi.exclamationmark"
+                )
+                .foregroundStyle(.white)
             }
         }
-    }
-
-    private func bindingAlbum(at index: Int) -> AlbumDetail {
-        items[index]
     }
 
     private func refresh() async {
         seed = nil
         nextOffset = 0
         hasMore = true
-        items = []
+        // Keep existing cards visible until the new page arrives.
         await loadMore(reset: true)
     }
 
@@ -77,8 +77,14 @@ struct FeedView: View {
         do {
             if env.connection.state.baseURL == nil {
                 await env.connection.probeNow(reason: "feed")
+                if Task.isCancelled { return }
             }
-            let response = try await env.api.feed(limit: 10, offset: reset ? 0 : nextOffset, seed: seed)
+            let response = try await env.api.feed(
+                limit: 10,
+                offset: reset ? 0 : nextOffset,
+                seed: seed
+            )
+            if Task.isCancelled { return }
             seed = response.seed
             nextOffset = response.nextOffset ?? ((reset ? 0 : nextOffset) + response.items.count)
             hasMore = response.hasMore ?? !response.items.isEmpty
@@ -90,7 +96,31 @@ struct FeedView: View {
             }
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if TaskCancellation.isCancellation(error) { return }
+            // Real transport failure: re-probe once, then retry without wiping content.
+            await env.connection.probeNow(reason: "feed-retry")
+            if Task.isCancelled { return }
+            do {
+                let response = try await env.api.feed(
+                    limit: 10,
+                    offset: reset ? 0 : nextOffset,
+                    seed: seed
+                )
+                if Task.isCancelled { return }
+                seed = response.seed
+                nextOffset = response.nextOffset ?? ((reset ? 0 : nextOffset) + response.items.count)
+                hasMore = response.hasMore ?? !response.items.isEmpty
+                if reset {
+                    items = response.items
+                } else {
+                    let existing = Set(items.map(\.id))
+                    items.append(contentsOf: response.items.filter { !existing.contains($0.id) })
+                }
+                errorMessage = nil
+            } catch {
+                if TaskCancellation.isCancellation(error) { return }
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -101,6 +131,7 @@ struct FeedView: View {
                 items[idx].isFavorite = result.isFavorite
             }
         } catch {
+            if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
         }
     }
