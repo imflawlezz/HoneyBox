@@ -5,6 +5,8 @@ struct FeedAlbumPage: View {
     let album: AlbumDetail
     var isActive: Bool
     @Binding var isMuted: Bool
+    var topInset: CGFloat
+    var bottomInset: CGFloat
     var onFavorite: () async -> Void
 
     @State private var pageIndex = 0
@@ -49,43 +51,124 @@ struct FeedAlbumPage: View {
     }
 
     var body: some View {
-        ZStack {
-            Color.black
+        GeometryReader { geo in
+            let size = geo.size
 
-            TabView(selection: $pageIndex) {
-                ForEach(Array(album.mediaItems.enumerated()), id: \.element.id) { index, media in
-                    mediaStage(media, index: index)
-                        .tag(index)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            ZStack {
+                Color.black
 
-            VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: 10) {
-                    authorBubble
-                    Spacer(minLength: 8)
-                    if album.mediaItems.count > 1 {
-                        pageIndicator
+                TabView(selection: $pageIndex) {
+                    ForEach(Array(album.mediaItems.enumerated()), id: \.element.id) { index, media in
+                        mediaStage(media, index: index, size: size)
+                            .tag(index)
                     }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
 
-                Spacer(minLength: 0)
+                // Top-center numeric page indicator (below status bar / Dynamic Island).
+                VStack {
+                    if album.mediaItems.count > 1 {
+                        pageIndicator
+                            .padding(.top, topInset + 8)
+                    }
+                    Spacer(minLength: 0)
+                }
 
-                HStack(alignment: .bottom, spacing: 12) {
-                    metadataBlock
-                    Spacer(minLength: 8)
-                    sideActions
+                // Bottom-left metadata + bottom-right actions, strictly above the tab bar.
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+
+                    ZStack(alignment: .bottom) {
+                        LinearGradient(
+                            colors: [
+                                .clear,
+                                .black.opacity(0.28),
+                                .black.opacity(0.72),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: 240)
+                        .allowsHitTesting(false)
+
+                        HStack(alignment: .bottom, spacing: 12) {
+                            metadataStack
+                            Spacer(minLength: 8)
+                            sideActions
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, bottomInset + 12)
+                    }
                 }
             }
-            .padding(.horizontal, 16)
-            .safeAreaPadding(.top, 10)
-            .safeAreaPadding(.bottom, 12)
+            .frame(width: size.width, height: size.height)
+            .clipped()
         }
+        .background(Color.black)
         .clipped()
         .contentShape(Rectangle())
     }
 
     // MARK: - Chrome
+
+    private var pageIndicator: some View {
+        Text("\(pageIndex + 1) / \(album.mediaItems.count)")
+            .font(.caption.weight(.bold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+                Capsule()
+                    .fill(.black.opacity(0.62))
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+            )
+            .accessibilityLabel("Page \(pageIndex + 1) of \(album.mediaItems.count)")
+    }
+
+    private var metadataStack: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // 1. Author pill + normalized date
+            HStack(spacing: 8) {
+                authorBubble
+                if let formattedDate {
+                    Text(formattedDate)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                        .lineLimit(1)
+                }
+            }
+
+            // 2. Gallery / album title
+            if let displayTitle {
+                Text(displayTitle)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                    .lineLimit(2)
+            }
+
+            // 3. Character / work tags (directly above tab bar)
+            if !tagChips.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(tagChips, id: \.self) { tag in
+                            Text(tag)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(.black.opacity(0.5)))
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
     private var authorBubble: some View {
         NavigationLink {
@@ -105,53 +188,13 @@ struct FeedAlbumPage: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
-            .padding(.leading, 6)
+            .padding(.leading, 5)
             .padding(.trailing, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(.black.opacity(0.5)))
             .honeyGlass(.regular, in: .capsule)
         }
         .buttonStyle(.plain)
-    }
-
-    private var pageIndicator: some View {
-        Text("\(pageIndex + 1) / \(album.mediaItems.count)")
-            .font(.caption.weight(.semibold).monospacedDigit())
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .honeyGlass(.clear, in: .capsule)
-            .accessibilityLabel("Page \(pageIndex + 1) of \(album.mediaItems.count)")
-    }
-
-    private var metadataBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let formattedDate {
-                Text(formattedDate)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-            }
-            if let displayTitle {
-                Text(displayTitle)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-            }
-            if !tagChips.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(tagChips, id: \.self) { tag in
-                            Text(tag)
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .honeyGlass(.clear, in: .capsule)
-                        }
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var sideActions: some View {
@@ -171,6 +214,7 @@ struct FeedAlbumPage: View {
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.white)
                         .frame(width: 46, height: 46)
+                        .background(Circle().fill(.black.opacity(0.5)))
                         .honeyGlass(.interactive, in: .circle)
                 }
                 .buttonStyle(.plain)
@@ -197,57 +241,65 @@ struct FeedAlbumPage: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(tint)
                 .frame(width: 46, height: 46)
+                .background(Circle().fill(.black.opacity(0.5)))
                 .honeyGlass(.interactive, in: .circle)
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Media stage (blur ambient + crisp focal)
+    // MARK: - Media stage
 
     @ViewBuilder
-    private func mediaStage(_ media: MediaItem, index: Int) -> some View {
+    private func mediaStage(_ media: MediaItem, index: Int, size: CGSize) -> some View {
         let active = isActive && pageIndex == index
         let blurURL = env.api.absoluteURL(for: media.thumbUrl)
             ?? env.api.absoluteURL(for: media.fileUrl)
         let fileURL = env.api.absoluteURL(for: media.fileUrl)
 
         ZStack {
-            // Edge-to-edge ambient blur of the current page.
+            // Edge-to-edge ambient blur (scaledToFill + clip).
             Group {
                 if let blurURL {
                     RemoteImageView(
                         url: blurURL,
                         kind: media.thumbUrl != nil ? .thumb : .full,
-                        maxPointSize: 480,
+                        maxPointSize: 520,
                         contentMode: .fill
                     )
                 } else {
                     Color.black
                 }
             }
+            .frame(width: size.width, height: size.height)
+            .clipped()
             .scaleEffect(1.12)
-            .blur(radius: 48)
-            .overlay(Color.black.opacity(0.42))
-            .ignoresSafeArea()
+            .blur(radius: 56)
+            .overlay(Color.black.opacity(0.4))
+            .frame(width: size.width, height: size.height)
+            .clipped()
 
-            // Crisp, uncropped focal content.
+            // Crisp foreground — entire image fits with zero cropping.
             if media.isVideo, let fileURL {
                 VideoPlayerView(url: fileURL, isActive: active, isMuted: $isMuted)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
             } else if let fileURL {
-                RemoteImageView(
-                    url: fileURL,
-                    kind: .full,
-                    maxPointSize: 1100,
-                    contentMode: .fit
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.vertical, 8)
+                Color.clear
+                    .frame(width: size.width, height: size.height)
+                    .overlay {
+                        RemoteImageView(
+                            url: fileURL,
+                            kind: .full,
+                            maxPointSize: 1200,
+                            contentMode: .fit
+                        )
+                    }
+                    .clipped()
             } else {
                 ProgressView().tint(.white)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(width: size.width, height: size.height)
         .background(Color.black)
         .clipped()
     }
