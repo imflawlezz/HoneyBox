@@ -5,20 +5,10 @@ struct AuthorsListView: View {
     @State private var authors: [AuthorSummary] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
-    @State private var query = ""
     @State private var sortOption: AuthorSortOption = .name
 
     private var displayed: [AuthorSummary] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let base: [AuthorSummary]
-        if q.isEmpty {
-            base = authors
-        } else {
-            base = authors.filter {
-                $0.name.lowercased().contains(q) || $0.slug.lowercased().contains(q)
-            }
-        }
-        return LibraryBrowsing.sortedAuthors(base, sort: sortOption)
+        LibraryBrowsing.sortedAuthors(authors, sort: sortOption)
     }
 
     var body: some View {
@@ -58,7 +48,6 @@ struct AuthorsListView: View {
         }
         .listStyle(.plain)
         .navigationTitle("Authors")
-        .searchable(text: $query, prompt: "Author")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
