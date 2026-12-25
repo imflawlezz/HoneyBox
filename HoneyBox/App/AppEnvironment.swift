@@ -11,6 +11,8 @@ final class AppEnvironment: ObservableObject {
 
     /// Album IDs already recorded as viewed this app session (feed debounce).
     private var viewedAlbumIDsThisSession: Set<Int> = []
+    /// Survives Home reloads and navigation; replaced only by Shuffle.
+    @Published private(set) var homeRandomAlbums: [AlbumCard] = []
     private var cancellables: Set<AnyCancellable> = []
 
     init(
@@ -50,6 +52,15 @@ final class AppEnvironment: ObservableObject {
         if phase == .active, !urlStore.needsServerSetup {
             connection.scheduleProbe(reason: "foreground")
         }
+    }
+
+    func seedHomeRandomAlbumsIfNeeded(_ albums: [AlbumCard]) {
+        guard homeRandomAlbums.isEmpty, !albums.isEmpty else { return }
+        homeRandomAlbums = albums
+    }
+
+    func replaceHomeRandomAlbums(_ albums: [AlbumCard]) {
+        homeRandomAlbums = albums
     }
 
     func recordAlbumViewOnce(albumId: Int) async {

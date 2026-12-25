@@ -4,7 +4,6 @@ struct HomeView: View {
     @ObservedObject var env: AppEnvironment
     var onOpenAuthors: () -> Void = {}
     @State private var home: HomeResponse?
-    @State private var randomAlbums: [AlbumCard] = []
     @State private var errorMessage: String?
     @State private var isLoading = false
     @State private var isProbing = false
@@ -186,7 +185,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, sectionPadding)
 
-            albumCarousel(items: randomAlbums)
+            albumCarousel(items: env.homeRandomAlbums)
         }
     }
 
@@ -260,7 +259,7 @@ struct HomeView: View {
             let response = try await env.api.home()
             if Task.isCancelled { return }
             home = response
-            randomAlbums = response.randomAlbums
+            env.seedHomeRandomAlbumsIfNeeded(response.randomAlbums)
             errorMessage = nil
         } catch {
             if TaskCancellation.isCancellation(error) { return }
@@ -281,7 +280,7 @@ struct HomeView: View {
             let next = try await env.api.randomAlbums(limit: 20)
             if Task.isCancelled { return }
             withAnimation(.easeInOut(duration: 0.25)) {
-                randomAlbums = next
+                env.replaceHomeRandomAlbums(next)
             }
             shuffleTick += 1
         } catch {
