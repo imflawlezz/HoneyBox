@@ -8,6 +8,7 @@ struct RemoteImageView: View {
     /// Longest side in points; decoded at `maxPointSize * displayScale` for Retina.
     var maxPointSize: CGFloat? = nil
     var contentMode: ContentMode = .fill
+    var loadPriority: TaskPriority = .userInitiated
 
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
@@ -42,7 +43,7 @@ struct RemoteImageView: View {
         }
         // `url` already encodes the active base host; when LAN ↔ Tailscale flips,
         // absolute URLs change and this task reloads (clearing a prior failure).
-        .task(id: taskID) {
+        .task(id: taskID, priority: loadPriority) {
             await load()
         }
     }

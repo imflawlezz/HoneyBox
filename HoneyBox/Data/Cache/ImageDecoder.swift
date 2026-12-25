@@ -3,6 +3,12 @@ import ImageIO
 import UIKit
 
 enum ImageDecoder {
+    /// Header-only check so prefetch can reject non-image payloads without decoding.
+    nonisolated static func isImage(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(source) > 0
+    }
+
     /// Downsamples image data via ImageIO for display, avoiding full-resolution decode spikes.
     nonisolated static func downsample(data: Data, maxPixelSize: CGFloat) -> UIImage? {
         let options: [CFString: Any] = [

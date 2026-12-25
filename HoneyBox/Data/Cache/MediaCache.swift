@@ -18,8 +18,10 @@ actor MediaCache {
     private let fileManager = FileManager.default
     private let rootURL: URL
     private var limitBytes: Int64
+    // Conservative free space from the last LRU scan. Avoid walking the cache
+    // directory for each thumbnail, avatar and photo in a prefetch batch.
+    private var remainingDiskBytes: Int64 = 0
     private var ioSession: URLSession
-    /// Coalesce concurrent downloads for the same remote URL.
     private var inflightDownloads: [String: Task<Data, Error>] = [:]
 
     init(
@@ -77,6 +79,18 @@ actor MediaCache {
         inflightDownloads.removeAll()
         try? fileManager.removeItem(at: rootURL)
         try? fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        remainingDiskBytes = 0
+    }
+
+    /// Fetch encoded bytes only. If the user swipes here mid-download, image(for:)
+    /// joins the same request and decodes at the actual viewport size.
+    func prefetch(url: URL, kind: MediaCacheKind) async {
+        let fileURL = diskURL(forKey: diskCacheKey(for: url, kind: kind))
+        guard !fileManager.fileExists(atPath: fileURL.path),
+              let data = try? await downloadData(from: url),
+              !fileManager.fileExists(atPath: fileURL.path),
+              ImageDecoder.isImage(data) else { return }
+        store(data, at: fileURL)
     }
 
     func image(
@@ -91,11 +105,13 @@ actor MediaCache {
 
         let diskKey = diskCacheKey(for: url, kind: kind)
         let fileURL = diskURL(forKey: diskKey)
-        if let data = try? Data(contentsOf: fileURL),
-           let image = ImageDecoder.downsample(data: data, maxPixelSize: maxPixelSize) {
-            touch(fileURL)
-            memory.setObject(image, forKey: memKey as NSString, cost: ImageDecoder.memoryCost(for: image))
-            return image
+        if let data = try? Data(contentsOf: fileURL) {
+            if let image = ImageDecoder.downsample(data: data, maxPixelSize: maxPixelSize) {
+                touch(fileURL)
+                memory.setObject(image, forKey: memKey as NSString, cost: ImageDecoder.memoryCost(for: image))
+                return image
+            }
+            try? fileManager.removeItem(at: fileURL)
         }
 
         let data = try await downloadData(from: url)
@@ -103,10 +119,11 @@ actor MediaCache {
             throw URLError(.cannotDecodeContentData)
         }
 
-        try? data.write(to: fileURL, options: .atomic)
-        touch(fileURL)
+        // A prefetch or another decode size may already have saved the shared download.
+        if !fileManager.fileExists(atPath: fileURL.path) {
+            store(data, at: fileURL)
+        }
         memory.setObject(image, forKey: memKey as NSString, cost: ImageDecoder.memoryCost(for: image))
-        enforceDiskLimit()
         return image
     }
 
@@ -132,8 +149,7 @@ actor MediaCache {
 
     // MARK: - Disk LRU
 
-    /// Evicts least-recently-used files until total size is under `limitBytes`.
-    /// Exposed for unit tests via the same algorithm.
+    /// Shared with unit tests so eviction stays identical to production.
     nonisolated static func evictLRU(
         entries: [(url: URL, size: Int64, modified: Date)],
         limitBytes: Int64
@@ -160,6 +176,16 @@ actor MediaCache {
         return max(bucket, 64)
     }
 
+    private func store(_ data: Data, at fileURL: URL) {
+        do {
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            return
+        }
+        remainingDiskBytes -= Int64(data.count)
+        if remainingDiskBytes < 0 { enforceDiskLimit() }
+    }
+
     private func enforceDiskLimit() {
         guard let enumerator = fileManager.enumerator(
             at: rootURL,
@@ -179,9 +205,16 @@ actor MediaCache {
             ))
         }
 
-        let doomed = Self.evictLRU(entries: entries, limitBytes: limitBytes)
-        for url in doomed {
-            try? fileManager.removeItem(at: url)
+        remainingDiskBytes = limitBytes - entries.reduce(0) { $0 + $1.size }
+        guard remainingDiskBytes < 0 else { return }
+        let doomed = Set(Self.evictLRU(entries: entries, limitBytes: limitBytes))
+        for entry in entries where doomed.contains(entry.url) {
+            do {
+                try fileManager.removeItem(at: entry.url)
+                remainingDiskBytes += entry.size
+            } catch {
+                continue
+            }
         }
     }
 

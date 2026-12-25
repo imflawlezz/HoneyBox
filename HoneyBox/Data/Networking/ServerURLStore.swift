@@ -16,7 +16,7 @@ final class ServerURLStore: ObservableObject {
         "http://100.x.y.z:8420",
     ]
 
-    static let defaultDiskCacheLimitBytes: Int64 = 300 * 1024 * 1024
+    nonisolated static let defaultDiskCacheLimitBytes: Int64 = 300 * 1024 * 1024
 
     static let diskCacheLimitChoices: [(label: String, bytes: Int64)] = [
         ("150 MB", 150 * 1024 * 1024),
