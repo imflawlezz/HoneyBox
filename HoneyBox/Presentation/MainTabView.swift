@@ -19,7 +19,7 @@ struct MainTabView: View {
         TabView(selection: $selectedTab) {
             Tab("Home", systemImage: "house.fill", value: .home) {
                 NavigationStack {
-                    HomeView(env: env)
+                    HomeView(env: env, onOpenAuthors: { selectedTab = .authors })
                 }
             }
 

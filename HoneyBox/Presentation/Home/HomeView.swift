@@ -2,43 +2,30 @@ import SwiftUI
 
 struct HomeView: View {
     @ObservedObject var env: AppEnvironment
+    var onOpenAuthors: () -> Void = {}
     @State private var home: HomeResponse?
     @State private var randomAlbums: [AlbumCard] = []
     @State private var errorMessage: String?
     @State private var isLoading = false
     @State private var isProbing = false
     @State private var isShuffling = false
+    @State private var shuffleTick = 0
 
     private let sectionPadding: CGFloat = 16
     private let rowSpacing: CGFloat = 12
-    private let cardWidth: CGFloat = GalleryGridMetrics.homeCardWidth
-    private let tileCorner: CGFloat = GalleryGridMetrics.albumCorner
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                if let stats = home?.stats {
-                    statsRow(stats)
-                }
-
-                // Latest → Last Watched → Favorites → Random → Authors
-                albumRow(title: "Latest", systemImage: "clock", items: home?.recentAlbums ?? [])
-
+            VStack(alignment: .leading, spacing: 22) {
+                authorsRow(home?.authors ?? [])
+                albumRow(.latest)
                 if let watched = home?.recentlyViewedAlbums, !watched.isEmpty {
-                    albumRow(
-                        title: "Last Watched",
-                        systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90",
-                        items: watched
-                    )
+                    albumRow(.lastWatched)
                 }
-
-                albumRow(title: "Favorites", systemImage: "heart.fill", items: home?.favoriteAlbums ?? [])
-
+                albumRow(.favorites)
                 if home != nil {
                     randomRow
                 }
-
-                authorsRow(home?.authors ?? [])
             }
             .padding(.top, 4)
             .padding(.bottom, 8)
@@ -76,7 +63,6 @@ struct HomeView: View {
         }
     }
 
-    /// Compact status control: colored dot only — tap to re-check.
     private var connectionStatusButton: some View {
         let mode = env.connection.state.mode
         let color: Color = {
@@ -115,59 +101,84 @@ struct HomeView: View {
         .accessibilityHint("Double tap to re-check connection")
     }
 
-    private func statsRow(_ stats: HomeStats) -> some View {
-        HStack(spacing: 12) {
-            statChip("Authors", stats.authors, systemImage: "person.2.fill")
-            statChip("Albums", stats.albums, systemImage: "rectangle.stack.fill")
-            statChip("Media", stats.media, systemImage: "photo.fill")
+    private func sectionHeader<More: View>(
+        _ title: String, symbol: String, color: Color,
+        @ViewBuilder more: () -> More
+    ) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(width: 34, height: 34)
+                .background(color.opacity(0.13), in: Circle())
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            more()
         }
         .padding(.horizontal, sectionPadding)
     }
 
-    private func statChip(_ title: String, _ value: Int, systemImage: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: systemImage)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(value, format: .number.grouping(.automatic))
-                    .font(.title2.weight(.semibold))
-                    .monospacedDigit()
-            }
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private var moreLabel: some View {
+        HStack(spacing: 4) {
+            Text("More")
+            Image(systemName: "chevron.forward")
+                .font(.caption2.bold())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.tint)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private func albumRow(_ section: HomeAlbumSection) -> some View {
+        let items = home.map(section.albums) ?? []
+        return VStack(alignment: .leading, spacing: 8) {
+            sectionHeader(
+                section.rawValue, symbol: section.symbol, color: section.color
+            ) {
+                NavigationLink {
+                    HomeAlbumsView(env: env, section: section, preview: items)
+                } label: {
+                    moreLabel
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("More \(section.rawValue)")
+            }
+
+            albumCarousel(items: items)
+        }
     }
 
     private var randomRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Label("Random", systemImage: "shuffle")
-                    .font(.title3.bold())
-                    .foregroundStyle(.secondary)
-                    .labelStyle(.titleAndIcon)
-
-                Spacer(minLength: 8)
-
+                Image(systemName: HomeAlbumSection.random.symbol)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(HomeAlbumSection.random.color)
+                    .frame(width: 34, height: 34)
+                    .background(HomeAlbumSection.random.color.opacity(0.13), in: Circle())
+                    .accessibilityHidden(true)
+                Text(HomeAlbumSection.random.rawValue)
+                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
                 Button {
                     Task { await shuffleRandom() }
                 } label: {
-                    HStack(spacing: 6) {
-                        if isShuffling {
-                            ProgressView()
-                                .controlSize(.mini)
-                        } else {
-                            Image(systemName: "dice")
-                                .font(.subheadline.weight(.semibold))
-                        }
+                    HStack(spacing: 4) {
                         Text("Shuffle")
-                            .font(.subheadline.weight(.semibold))
+                        Image(systemName: "dice")
+                            .font(.caption2.bold())
+                            .symbolEffect(.pulse, isActive: isShuffling)
+                            .symbolEffect(.bounce, value: shuffleTick)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .honeyGlass(.regular, in: .capsule)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tint)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(isShuffling)
@@ -175,64 +186,39 @@ struct HomeView: View {
             }
             .padding(.horizontal, sectionPadding)
 
-            if randomAlbums.isEmpty {
-                Color.clear.frame(height: 1)
-            } else {
-                albumCarousel(items: randomAlbums)
-            }
+            albumCarousel(items: randomAlbums)
         }
     }
 
-    private func albumRow(title: String, systemImage: String, items: [AlbumCard]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: systemImage)
-                .font(.title3.bold())
-                .foregroundStyle(.secondary)
-                .labelStyle(.titleAndIcon)
-                .padding(.horizontal, sectionPadding)
-
-            if items.isEmpty {
-                Color.clear.frame(height: 1)
-            } else {
-                albumCarousel(items: items)
-            }
-        }
-    }
-
+    @ViewBuilder
     private func albumCarousel(items: [AlbumCard]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: rowSpacing) {
-                ForEach(items) { album in
-                    NavigationLink {
-                        AlbumDetailView(env: env, albumId: album.id)
-                    } label: {
-                        AlbumCoverTile(
-                            coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
-                            title: album.title,
-                            subtitle: album.author?.name,
-                            cardWidth: cardWidth,
-                            cornerRadius: tileCorner,
-                            showOverlayText: true
-                        )
+        if items.isEmpty {
+            Color.clear.frame(height: 1)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: rowSpacing) {
+                    ForEach(items) { album in
+                        HomeAlbumLink(env: env, album: album, width: GalleryGridMetrics.homeCardWidth)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, sectionPadding)
             }
-            .padding(.horizontal, sectionPadding)
         }
     }
 
     private func authorsRow(_ authors: [AuthorSummary]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Authors", systemImage: "person.2.fill")
-                .font(.title3.bold())
-                .foregroundStyle(.secondary)
-                .labelStyle(.titleAndIcon)
-                .padding(.horizontal, sectionPadding)
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("Authors", symbol: "person.2.fill", color: .indigo) {
+                Button(action: onOpenAuthors) {
+                    moreLabel
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("More Authors")
+            }
 
             if !authors.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
+                    LazyHStack(spacing: 16) {
                         ForEach(authors) { author in
                             NavigationLink {
                                 AuthorDetailView(env: env, authorId: author.id)
@@ -297,6 +283,7 @@ struct HomeView: View {
             withAnimation(.easeInOut(duration: 0.25)) {
                 randomAlbums = next
             }
+            shuffleTick += 1
         } catch {
             if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
