@@ -1,35 +1,24 @@
-//
-//  HoneyBoxApp.swift
-//  HoneyBox
-//
-//  Created by Yahor Artsiomchyk on 06/04/2026.
-//
-
 import SwiftUI
 
 @main
 struct HoneyBoxApp: App {
-    @StateObject private var lock = AppLockManager()
-    @State private var env: HoneyBoxEnvironment?
+    @StateObject private var env = AppEnvironment()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             Group {
-                if let env {
-                    MainTabView(env: env)
-                        .environmentObject(lock)
+                if env.urlStore.needsServerSetup {
+                    NavigationStack {
+                        ServerSetupView(env: env, isFirstRun: true)
+                    }
                 } else {
-                    ProgressView("Starting HoneyBox…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    MainTabView(env: env)
                 }
             }
-            .task {
-                guard env == nil else { return }
-                do {
-                    lock.refreshLockStateForLaunch()
-                    env = try await HoneyBoxEnvironment.bootstrap()
-                } catch {
-                }
+            .task { await env.bootstrap() }
+            .onChange(of: scenePhase) { _, phase in
+                env.handleScenePhase(phase)
             }
         }
     }

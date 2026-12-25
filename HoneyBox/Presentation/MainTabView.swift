@@ -1,34 +1,53 @@
-import Combine
 import SwiftUI
 
+private enum AppTab: Hashable {
+    case home
+    case feed
+    case authors
+    case search
+}
+
 struct MainTabView: View {
-    @ObservedObject var env: HoneyBoxEnvironment
-    @EnvironmentObject private var lock: AppLockManager
+    @ObservedObject var env: AppEnvironment
     @Environment(\.scenePhase) private var scenePhase
-    @State private var keyboardVisible: Bool = false
-    @State private var hasPromptedThisActiveCycle: Bool = false
+    @State private var selectedTab: AppTab = .home
+    @State private var keyboardVisible = false
 
     var body: some View {
-        TabView {
-            NavigationStack {
-                HomeView(env: env)
-            }
-            .tabItem {
-                Label("Homepage", systemImage: "house.fill")
+        TabView(selection: $selectedTab) {
+            Tab("Home", systemImage: "house.fill", value: .home) {
+                NavigationStack {
+                    HomeView(env: env, onOpenAuthors: { selectedTab = .authors })
+                }
             }
 
-            NavigationStack {
-                ArtistsListView(env: env)
+            Tab("Feed", systemImage: "play.square.stack.fill", value: .feed) {
+                NavigationStack {
+                    FeedView(
+                        env: env,
+                        isFeedTabActive: selectedTab == .feed,
+                        isSceneActive: scenePhase == .active
+                    )
+                }
             }
-            .tabItem {
-                Label("Albums", systemImage: "photo.on.rectangle.angled")
+
+            Tab("Artists", systemImage: "person.2.fill", value: .authors) {
+                NavigationStack {
+                    AuthorsListView(env: env)
+                }
+            }
+
+            Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) {
+                NavigationStack {
+                    SearchView(env: env)
+                }
             }
         }
-        .tint(.accentColor)
+        .modifier(ConnectionFeedback(connection: env.connection))
         .simultaneousGesture(
             keyboardVisible
-            ? TapGesture().onEnded { KeyboardDismiss.hide() }
-            : nil
+                ? TapGesture().onEnded { KeyboardDismiss.hide() }
+                : nil
         )
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardVisible = true
@@ -36,43 +55,5 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
         }
-        .overlay {
-            if lock.appLockEnabled && !lock.isUnlocked {
-                lockOverlay
-            }
-        }
-        .onAppear {
-            lock.refreshLockStateForLaunch()
-            if lock.appLockEnabled, !lock.isUnlocked {
-                Task { await lock.authenticate() }
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard lock.appLockEnabled else { return }
-            switch phase {
-            case .active:
-                guard !lock.isUnlocked else { return }
-                guard !lock.isAuthenticating else { return }
-                guard !hasPromptedThisActiveCycle else { return }
-                hasPromptedThisActiveCycle = true
-                lock.lockNow()
-                Task { await lock.authenticate() }
-            case .background:
-                hasPromptedThisActiveCycle = false
-                lock.lockNow()
-            case .inactive:
-                if !lock.isAuthenticating {
-                    hasPromptedThisActiveCycle = false
-                    lock.lockNow()
-                }
-            @unknown default:
-                hasPromptedThisActiveCycle = false
-                lock.lockNow()
-            }
-        }
-    }
-
-    private var lockOverlay: some View {
-        Color.black.ignoresSafeArea()
     }
 }
