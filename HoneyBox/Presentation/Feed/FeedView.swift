@@ -1,20 +1,16 @@
 import SwiftUI
 
-/// Captures real Dynamic Island / tab-bar insets from a GeometryReader that does
-/// **not** use `.ignoresSafeArea()`. Hosted feed cards get `safeAreaInsets == 0`
-/// (UIHostingController + UIScrollView), so chrome must use these measured values.
-private struct FeedSafeAreaKey: PreferenceKey {
-    static let defaultValue = EdgeInsets()
-    static func reduce(value: inout EdgeInsets, nextValue: () -> EdgeInsets) {
-        value = nextValue()
-    }
+enum FeedDestination: Hashable {
+    case author(Int)
+    case album(Int)
+    case character(Int)
+    case work(Int)
 }
 
 struct FeedView: View {
     @ObservedObject var env: AppEnvironment
     /// False when another tab is selected — pauses any active Feed video.
     var isFeedTabActive: Bool = true
-    /// False when the app is backgrounded / inactive.
     var isSceneActive: Bool = true
 
     @State private var items: [AlbumDetail] = []
@@ -25,64 +21,79 @@ struct FeedView: View {
     @State private var errorMessage: String?
     @State private var currentIndex = 0
     @State private var isMuted = true
-    /// Measured outside `.ignoresSafeArea()` — never trust hosted SwiftUI safe areas.
-    @State private var safeInsets = EdgeInsets()
+    @State private var destination: FeedDestination?
+    @State private var prefetcher = FeedPrefetcher()
     /// Bumped on pull-to-refresh so pager hosts reset per-page horizontal index.
     @State private var feedGeneration = 0
 
     private var playbackAllowed: Bool {
-        isFeedTabActive && isSceneActive
+        isFeedTabActive && isSceneActive && destination == nil
+    }
+
+    private var prefetchRequests: [FeedPrefetcher.Request] {
+        guard playbackAllowed else { return [] }
+        return FeedPrefetcher.requests(in: items, after: currentIndex, baseURL: env.api.baseURL)
+    }
+
+    // Ask for another batch while the full prefetch window still fits.
+    private var refillIndex: Int? {
+        guard playbackAllowed, hasMore, items.indices.contains(currentIndex),
+              items.count - currentIndex - 1 <= FeedPrefetcher.postsAhead + 1 else { return nil }
+        return currentIndex
     }
 
     var body: some View {
-        ZStack {
-            // Probe stays in the tab’s safe layout region so insets stay real
-            // (Dynamic Island top + Liquid Glass tab bar bottom).
-            GeometryReader { proxy in
-                Color.clear.preference(
-                    key: FeedSafeAreaKey.self,
-                    value: EdgeInsets(
-                        top: proxy.safeAreaInsets.top,
-                        leading: proxy.safeAreaInsets.leading,
-                        bottom: proxy.safeAreaInsets.bottom,
-                        trailing: proxy.safeAreaInsets.trailing
-                    )
-                )
-            }
-            .allowsHitTesting(false)
-
-            Color.black.ignoresSafeArea()
-
+        GeometryReader { geometry in
             if !items.isEmpty {
-                VerticalPagingScrollView(
+                // Read the tab's safe area before extending the pager under the bars.
+                let safeInsets = geometry.safeAreaInsets
+                FeedPagingScrollView(
+                    axis: .vertical,
                     pageCount: items.count,
                     currentIndex: $currentIndex,
                     generation: feedGeneration,
-                    safeInsets: safeInsets,
+                    preloadAdjacent: playbackAllowed,
                     onIndexChange: { index in
                         guard items.indices.contains(index) else { return }
-                        Task { await env.recordAlbumViewOnce(albumId: items[index].id) }
-                        if index >= items.count - 3 {
-                            Task { await loadMore() }
-                        }
+                        let albumID = items[index].id
+                        Task { await env.recordAlbumViewOnce(albumId: albumID) }
                     }
                 ) { index in
+                    let album = items[index]
                     FeedAlbumPage(
                         env: env,
-                        album: items[index],
+                        album: album,
                         isActive: index == currentIndex && playbackAllowed,
                         isMuted: $isMuted,
                         safeInsets: safeInsets,
-                        onFavorite: { await toggleFavorite(albumID: items[index].id) }
+                        onNavigate: { destination = $0 },
+                        onFavorite: { await toggleFavorite(albumID: album.id) }
                     )
-                    .id("\(feedGeneration)-\(items[index].id)")
+                    .id(album.id)
                 }
-                // Only the pager paints under Island / tab bar; chrome uses `safeInsets`.
-                .ignoresSafeArea()
+                .ignoresSafeArea(.container)
             }
         }
-        .onPreferenceChange(FeedSafeAreaKey.self) { safeInsets = $0 }
+        .background(Color.black.ignoresSafeArea())
+        .onChange(of: prefetchRequests, initial: true) { _, requests in
+            prefetcher.update(requests) { [cache = env.mediaCache] request in
+                await cache.prefetch(url: request.url, kind: request.kind)
+            }
+        }
+        .onDisappear { prefetcher.stop() }
+        .onChange(of: refillIndex, initial: true) { _, index in
+            if index != nil { Task { await loadMore() } }
+        }
         .toolbar(.hidden, for: .navigationBar)
+        // Pages live in separate UIHostingControllers. Push onto the tab's stack here.
+        .navigationDestination(item: $destination) { target in
+            switch target {
+            case .author(let id): AuthorDetailView(env: env, authorId: id)
+            case .album(let id): AlbumDetailView(env: env, albumId: id)
+            case .character(let id): CharacterDetailView(env: env, characterId: id)
+            case .work(let id): WorkDetailView(env: env, workId: id)
+            }
+        }
         .refreshable { await refresh() }
         .task {
             if items.isEmpty { await refresh() }
