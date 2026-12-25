@@ -107,6 +107,98 @@ final class APIModelsDecodingTests: XCTestCase {
         XCTAssertTrue(album.mediaItems[1].isVideo)
     }
 
+    func testHomeResponseDecodesNewSections() throws {
+        let json = """
+        {
+          "stats": {
+            "authors": 1,
+            "albums": 10,
+            "media": 100,
+            "works": 0,
+            "characters": 0,
+            "favorite_albums": 1,
+            "favorite_media": 0
+          },
+          "recent_albums": [
+            {
+              "id": 1,
+              "title": "Recent Album",
+              "cover_thumb_url": "/api/media/1/thumb"
+            }
+          ],
+          "favorite_albums": [],
+          "recently_viewed_albums": [
+            {
+              "id": 2,
+              "title": "Watched Album",
+              "last_viewed_at": "2026-12-24T12:00:00+00:00",
+              "cover_thumb_url": "/api/media/2/thumb"
+            }
+          ],
+          "random_albums": [
+            {
+              "id": 3,
+              "title": "Random Album",
+              "cover_thumb_url": "/api/media/3/thumb"
+            }
+          ],
+          "authors": []
+        }
+        """.data(using: .utf8)!
+
+        let home = try decoder.decode(HomeResponse.self, from: json)
+        XCTAssertEqual(home.recentAlbums.map(\.id), [1])
+        XCTAssertEqual(home.recentlyViewedAlbums.map(\.id), [2])
+        XCTAssertEqual(home.recentlyViewedAlbums.first?.title, "Watched Album")
+        XCTAssertEqual(home.randomAlbums.map(\.id), [3])
+        XCTAssertTrue(home.favoriteAlbums.isEmpty)
+        XCTAssertTrue(home.authors.isEmpty)
+    }
+
+    func testHomeResponseDefaultsMissingSectionsToEmpty() throws {
+        let json = """
+        {
+          "stats": {
+            "authors": 0,
+            "albums": 0,
+            "media": 0,
+            "works": 0,
+            "characters": 0,
+            "favorite_albums": 0,
+            "favorite_media": 0
+          },
+          "recent_albums": [],
+          "favorite_albums": [],
+          "authors": []
+        }
+        """.data(using: .utf8)!
+
+        let home = try decoder.decode(HomeResponse.self, from: json)
+        XCTAssertTrue(home.recentlyViewedAlbums.isEmpty)
+        XCTAssertTrue(home.randomAlbums.isEmpty)
+    }
+
+    func testRandomAlbumsArrayDecoding() throws {
+        let json = """
+        [
+          {
+            "id": 9,
+            "title": "Shuffle Pick",
+            "cover_thumb_url": "/api/media/9/thumb"
+          },
+          {
+            "id": 10,
+            "title": "Another Pick",
+            "cover_thumb_url": "/api/media/10/thumb"
+          }
+        ]
+        """.data(using: .utf8)!
+
+        let albums = try decoder.decode([AlbumCard].self, from: json)
+        XCTAssertEqual(albums.map(\.id), [9, 10])
+        XCTAssertEqual(albums.first?.title, "Shuffle Pick")
+    }
+
     func testFeedAndSearchDecoding() throws {
         let feedJSON = """
         {

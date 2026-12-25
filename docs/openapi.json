@@ -53,6 +53,30 @@
                             "default": 20,
                             "title": "Favorites Limit"
                         }
+                    },
+                    {
+                        "name": "recently_viewed_limit",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 100,
+                            "minimum": 1,
+                            "default": 20,
+                            "title": "Recently Viewed Limit"
+                        }
+                    },
+                    {
+                        "name": "random_limit",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 100,
+                            "minimum": 1,
+                            "default": 20,
+                            "title": "Random Limit"
+                        }
                     }
                 ],
                 "responses": {
@@ -63,7 +87,55 @@
                                 "schema": {
                                     "type": "object",
                                     "additionalProperties": true,
-                                    "title": "Response Get Home Api Home Get"
+                                    "title": "Response Get Home Api Home Get",
+                                    "description": "Includes recent_albums, favorite_albums, recently_viewed_albums, random_albums, and authors."
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/albums/random": {
+            "get": {
+                "summary": "List Random Albums",
+                "operationId": "list_random_albums_api_albums_random_get",
+                "parameters": [
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 100,
+                            "minimum": 1,
+                            "default": 20,
+                            "title": "Limit"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": true
+                                    },
+                                    "title": "Response List Random Albums Api Albums Random Get"
                                 }
                             }
                         }

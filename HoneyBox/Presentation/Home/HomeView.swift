@@ -3,9 +3,11 @@ import SwiftUI
 struct HomeView: View {
     @ObservedObject var env: AppEnvironment
     @State private var home: HomeResponse?
+    @State private var randomAlbums: [AlbumCard] = []
     @State private var errorMessage: String?
     @State private var isLoading = false
     @State private var isProbing = false
+    @State private var isShuffling = false
 
     private let sectionPadding: CGFloat = 16
     private let rowSpacing: CGFloat = 12
@@ -19,8 +21,23 @@ struct HomeView: View {
                     statsRow(stats)
                 }
 
+                // Latest → Last Watched → Favorites → Random → Authors
                 albumRow(title: "Latest", systemImage: "clock", items: home?.recentAlbums ?? [])
+
+                if let watched = home?.recentlyViewedAlbums, !watched.isEmpty {
+                    albumRow(
+                        title: "Last Watched",
+                        systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90",
+                        items: watched
+                    )
+                }
+
                 albumRow(title: "Favorites", systemImage: "heart.fill", items: home?.favoriteAlbums ?? [])
+
+                if home != nil {
+                    randomRow
+                }
+
                 authorsRow(home?.authors ?? [])
             }
             .padding(.top, 4)
@@ -124,6 +141,48 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var randomRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Label("Random", systemImage: "shuffle")
+                    .font(.title3.bold())
+                    .foregroundStyle(.secondary)
+                    .labelStyle(.titleAndIcon)
+
+                Spacer(minLength: 8)
+
+                Button {
+                    Task { await shuffleRandom() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isShuffling {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "dice")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Text("Shuffle")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .honeyGlass(.regular, in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .disabled(isShuffling)
+                .accessibilityLabel("Shuffle random albums")
+            }
+            .padding(.horizontal, sectionPadding)
+
+            if randomAlbums.isEmpty {
+                Color.clear.frame(height: 1)
+            } else {
+                albumCarousel(items: randomAlbums)
+            }
+        }
+    }
+
     private func albumRow(title: String, systemImage: String, items: [AlbumCard]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: systemImage)
@@ -135,27 +194,31 @@ struct HomeView: View {
             if items.isEmpty {
                 Color.clear.frame(height: 1)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: rowSpacing) {
-                        ForEach(items) { album in
-                            NavigationLink {
-                                AlbumDetailView(env: env, albumId: album.id)
-                            } label: {
-                                AlbumCoverTile(
-                                    coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
-                                    title: album.title,
-                                    subtitle: album.author?.name,
-                                    cardWidth: cardWidth,
-                                    cornerRadius: tileCorner,
-                                    showOverlayText: true
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
+                albumCarousel(items: items)
+            }
+        }
+    }
+
+    private func albumCarousel(items: [AlbumCard]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: rowSpacing) {
+                ForEach(items) { album in
+                    NavigationLink {
+                        AlbumDetailView(env: env, albumId: album.id)
+                    } label: {
+                        AlbumCoverTile(
+                            coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
+                            title: album.title,
+                            subtitle: album.author?.name,
+                            cardWidth: cardWidth,
+                            cornerRadius: tileCorner,
+                            showOverlayText: true
+                        )
                     }
-                    .padding(.horizontal, sectionPadding)
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(.horizontal, sectionPadding)
         }
     }
 
@@ -208,19 +271,35 @@ struct HomeView: View {
         }
 
         do {
-            home = try await env.api.home()
+            let response = try await env.api.home()
+            if Task.isCancelled { return }
+            home = response
+            randomAlbums = response.randomAlbums
             errorMessage = nil
         } catch {
             if TaskCancellation.isCancellation(error) { return }
-            await env.connection.probeNow(reason: "home-retry")
-            if Task.isCancelled { return }
-            do {
-                home = try await env.api.home()
-                errorMessage = nil
-            } catch {
-                if TaskCancellation.isCancellation(error) { return }
-                errorMessage = error.localizedDescription
+            // Transport retry is handled inside HoneyBaseAPIClient; surface remaining failures.
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func shuffleRandom() async {
+        guard !isShuffling else { return }
+        isShuffling = true
+        defer { isShuffling = false }
+        do {
+            if env.connection.state.baseURL == nil {
+                await env.connection.probeNow(reason: "home-shuffle")
+                if Task.isCancelled { return }
             }
+            let next = try await env.api.randomAlbums(limit: 20)
+            if Task.isCancelled { return }
+            withAnimation(.easeInOut(duration: 0.25)) {
+                randomAlbums = next
+            }
+        } catch {
+            if TaskCancellation.isCancellation(error) { return }
+            errorMessage = error.localizedDescription
         }
     }
 }

@@ -35,7 +35,11 @@ Health check and library counts.
 ```
 
 ### `GET /api/home`
-Query params: `recent_limit` (default 20, 1–100), `favorites_limit` (default 20, 1–100).
+Query params:
+- `recent_limit` (default 20, 1–100)
+- `favorites_limit` (default 20, 1–100)
+- `recently_viewed_limit` (default 20, 1–100) — albums with `last_viewed_at`, ordered by `last_viewed_at DESC, id DESC`
+- `random_limit` (default 20, 1–100) — random sample (`ORDER BY RANDOM()`)
 ```json
 {
   "stats": {
@@ -49,9 +53,16 @@ Query params: `recent_limit` (default 20, 1–100), `favorites_limit` (default 2
   },
   "recent_albums": [ /* AlbumCard[] */ ],
   "favorite_albums": [ /* AlbumCard[] */ ],
+  "recently_viewed_albums": [ /* AlbumCard[] */ ],
+  "random_albums": [ /* AlbumCard[] */ ],
   "authors": [ /* AuthorSummary[] */ ]
 }
 ```
+
+### `GET /api/albums/random`
+Random album sample for in-place Home shuffle (does not reload the full home payload).
+Query params: `limit` (default 20, 1–100).
+Returns `AlbumCard[]`.
 
 ### `GET /api/authors`
 Returns `AuthorSummary[]`:

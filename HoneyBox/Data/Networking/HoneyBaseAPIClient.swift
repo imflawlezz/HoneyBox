@@ -56,10 +56,24 @@ final class HoneyBaseAPIClient {
         try await get("api/health")
     }
 
-    func home(recentLimit: Int = 20, favoritesLimit: Int = 20) async throws -> HomeResponse {
+    func home(
+        recentLimit: Int = 20,
+        favoritesLimit: Int = 20,
+        recentlyViewedLimit: Int = 20,
+        randomLimit: Int = 20
+    ) async throws -> HomeResponse {
         try await get("api/home", query: [
             URLQueryItem(name: "recent_limit", value: String(recentLimit)),
             URLQueryItem(name: "favorites_limit", value: String(favoritesLimit)),
+            URLQueryItem(name: "recently_viewed_limit", value: String(recentlyViewedLimit)),
+            URLQueryItem(name: "random_limit", value: String(randomLimit)),
+        ])
+    }
+
+    /// Random album sample for in-place Home shuffle (`GET /api/albums/random`).
+    func randomAlbums(limit: Int = 20) async throws -> [AlbumCard] {
+        try await get("api/albums/random", query: [
+            URLQueryItem(name: "limit", value: String(limit)),
         ])
     }
 

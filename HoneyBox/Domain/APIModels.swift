@@ -26,11 +26,50 @@ struct HomeStats: Codable, Hashable, Sendable {
     var favoriteMedia: Int
 }
 
-struct HomeResponse: Codable, Hashable, Sendable {
+struct HomeResponse: Decodable, Hashable, Sendable {
     var stats: HomeStats
     var recentAlbums: [AlbumCard]
     var favoriteAlbums: [AlbumCard]
+    /// Albums with `last_viewed_at`, newest first. Empty when none / older servers omit the key.
+    var recentlyViewedAlbums: [AlbumCard]
+    /// Random album sample from `/api/home`. Empty when older servers omit the key.
+    var randomAlbums: [AlbumCard]
     var authors: [AuthorSummary]
+
+    init(
+        stats: HomeStats,
+        recentAlbums: [AlbumCard] = [],
+        favoriteAlbums: [AlbumCard] = [],
+        recentlyViewedAlbums: [AlbumCard] = [],
+        randomAlbums: [AlbumCard] = [],
+        authors: [AuthorSummary] = []
+    ) {
+        self.stats = stats
+        self.recentAlbums = recentAlbums
+        self.favoriteAlbums = favoriteAlbums
+        self.recentlyViewedAlbums = recentlyViewedAlbums
+        self.randomAlbums = randomAlbums
+        self.authors = authors
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        stats = try container.decode(HomeStats.self, forKey: .stats)
+        recentAlbums = try container.decodeIfPresent([AlbumCard].self, forKey: .recentAlbums) ?? []
+        favoriteAlbums = try container.decodeIfPresent([AlbumCard].self, forKey: .favoriteAlbums) ?? []
+        recentlyViewedAlbums = try container.decodeIfPresent([AlbumCard].self, forKey: .recentlyViewedAlbums) ?? []
+        randomAlbums = try container.decodeIfPresent([AlbumCard].self, forKey: .randomAlbums) ?? []
+        authors = try container.decodeIfPresent([AuthorSummary].self, forKey: .authors) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case stats
+        case recentAlbums
+        case favoriteAlbums
+        case recentlyViewedAlbums
+        case randomAlbums
+        case authors
+    }
 }
 
 // MARK: - Authors
