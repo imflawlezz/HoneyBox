@@ -1,29 +1,13 @@
 {
   "fill" : {
-    "automatic-gradient" : "srgb:0.47684,0.50481,1.00000,1.00000"
+    "automatic-gradient" : "extended-gray:1.00000,1.00000"
   },
   "groups" : [
     {
       "blend-mode" : "normal",
       "blur-material" : 0.1,
       "layers" : [
-        {
-          "blend-mode" : "normal",
-          "fill" : {
-            "automatic-gradient" : "srgb:1.00000,0.49327,0.47400,1.00000"
-          },
-          "glass" : true,
-          "hidden" : false,
-          "image-name" : "heart.fill.svg",
-          "name" : "heart.fill",
-          "position" : {
-            "scale" : 3,
-            "translation-in-points" : [
-              248,
-              -169
-            ]
-          }
-        }
+
       ],
       "lighting" : "individual",
       "shadow" : {
@@ -41,7 +25,20 @@
       "layers" : [
         {
           "fill" : {
-            "automatic-gradient" : "srgb:1.00000,0.82202,0.16508,1.00000"
+            "linear-gradient" : [
+              "extended-srgb:1.00000,0.80000,0.00000,1.00000",
+              "extended-srgb:1.00000,0.55294,0.15686,1.00000"
+            ],
+            "orientation" : {
+              "start" : {
+                "x" : 0.22891939603365385,
+                "y" : 0.09890194163602942
+              },
+              "stop" : {
+                "x" : 0.7273314386351496,
+                "y" : 0.8494301470588236
+              }
+            }
           },
           "image-name" : "shippingbox.svg",
           "name" : "shippingbox",
