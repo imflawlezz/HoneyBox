@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Shared
 
-struct LibraryCounts: Codable, Hashable, Sendable {
+nonisolated struct LibraryCounts: Codable, Hashable, Sendable {
     var authors: Int
     var albums: Int
     var media: Int
@@ -10,7 +10,7 @@ struct LibraryCounts: Codable, Hashable, Sendable {
     var characters: Int
 }
 
-struct HealthResponse: Codable, Hashable, Sendable {
+nonisolated struct HealthResponse: Codable, Hashable, Sendable {
     var status: String
     var version: String
     var counts: LibraryCounts

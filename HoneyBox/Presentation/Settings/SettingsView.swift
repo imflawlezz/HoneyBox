@@ -2,261 +2,132 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var env: AppEnvironment
-    @EnvironmentObject private var lock: AppLockManager
-
-    @State private var diskUsage: Int64 = 0
-    @State private var statusMessage: String?
+    @State private var diskUsage: Int64?
     @State private var isClearing = false
-    @State private var isProbing = false
-    @State private var overrideEnabled = false
-    @State private var overrideDraft = ""
+    @State private var confirmClear = false
 
-    private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
-        return "\(short) (\(build))"
-    }
+    private var limit: Int64 { env.urlStore.diskCacheLimitBytes }
 
     var body: some View {
-        List {
-            connectionSection
-            storageSection
-            securitySection
-            aboutSection
+        ScrollView {
+            VStack(spacing: 20) {
+                NavigationLink {
+                    ServerSetupView(env: env)
+                } label: {
+                    PreferenceLabel(title: "Servers", icon: "server.rack", color: .teal)
+                }
+                .buttonStyle(.plain)
+
+                cacheCard
+
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    Text("HoneyBox \(version)").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
         }
-        .listStyle(.insetGrouped)
+        .background(Color(.systemGroupedBackground))
         .navigationTitle("Settings")
-        .task {
-            overrideEnabled = env.urlStore.manualOverrideURL != nil
-            overrideDraft = env.urlStore.manualOverrideURL ?? ""
-            await refreshDiskUsage()
-        }
-        .onChange(of: env.urlStore.diskCacheLimitBytes) { _, newValue in
-            Task {
-                await env.mediaCache.setDiskLimitBytes(newValue)
-                await refreshDiskUsage()
-            }
-        }
-        .onChange(of: env.urlStore.manualOverrideURL) { _, newValue in
-            overrideEnabled = newValue != nil
-            overrideDraft = newValue ?? overrideDraft
-        }
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar { ConnectionToolbar(connection: env.connection) }
+        .task { diskUsage = await env.mediaCache.diskUsageBytes() }
     }
 
-    // MARK: - Connection
-
-    private var connectionSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                settingsIcon("antenna.radiowaves.left.and.right", color: modeColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(env.connection.state.mode.displayName)
-                        .font(.body.weight(.semibold))
-                    if let base = env.connection.state.baseURL {
-                        Text(base.absoluteString)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .textSelection(.enabled)
+    private var cacheCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label("Media Cache", systemImage: "internaldrive.fill")
+                    .font(.system(.headline, design: .rounded))
+                Spacer()
+                Button {
+                    confirmClear = true
+                } label: {
+                    if isClearing {
+                        ProgressView().controlSize(.small)
                     } else {
-                        Text("Not connected")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Image(systemName: "trash").foregroundStyle(.red)
                     }
                 }
-            }
-
-            if let health = env.connection.state.health {
-                LabeledContent {
-                    Text(health.version)
-                        .foregroundStyle(.secondary)
-                } label: {
-                    Label("API", systemImage: "server.rack")
+                .buttonStyle(.glass)
+                .accessibilityLabel("Clear cache")
+                .disabled(isClearing)
+                .confirmationDialog("Clear cached media?", isPresented: $confirmClear, titleVisibility: .visible) {
+                    Button("Clear Cache", role: .destructive) {
+                        Task {
+                            isClearing = true
+                            await env.mediaCache.clearAll()
+                            diskUsage = await env.mediaCache.diskUsageBytes()
+                            isClearing = false
+                        }
+                    }
+                } message: {
+                    Text("Originals stay on your server.")
                 }
             }
 
-            if let err = env.connection.state.lastError {
-                Label(err, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(diskUsage.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "—")
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .contentTransition(.numericText())
+                ProgressView(value: Double(min(diskUsage ?? 0, limit)), total: Double(limit))
+                    .tint(.indigo)
+                    .animation(.easeInOut, value: diskUsage)
             }
 
-            NavigationLink {
-                ServerSetupView(env: env, isFirstRun: false)
-            } label: {
-                Label("Server URLs", systemImage: "link")
-            }
-
-            Toggle(isOn: Binding(
-                get: { overrideEnabled },
-                set: { enabled in
-                    overrideEnabled = enabled
-                    if !enabled {
-                        env.urlStore.setManualOverride(nil)
-                        overrideDraft = ""
-                        Task { _ = await env.connection.probeNow(reason: "override-off") }
+            Divider()
+            LabeledContent("Cache Limit") {
+                Picker("Cache Limit", selection: Binding(
+                    get: { limit },
+                    set: { bytes in
+                        env.urlStore.setDiskCacheLimitBytes(bytes)
+                        Task {
+                            await env.mediaCache.setDiskLimitBytes(bytes)
+                            diskUsage = await env.mediaCache.diskUsageBytes()
+                        }
+                    }
+                )) {
+                    ForEach(ServerURLStore.diskCacheLimitChoices, id: \.bytes) { choice in
+                        Text(choice.label).tag(choice.bytes)
                     }
                 }
-            )) {
-                Label("Manual Override", systemImage: "hand.raised.fill")
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .tint(.primary)
             }
-
-            if overrideEnabled {
-                TextField("https://… or http://…", text: $overrideDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .font(.body.monospaced())
-                    .onSubmit { applyOverride() }
-                Button("Apply Override") { applyOverride() }
-            }
-
-            Button {
-                Task {
-                    isProbing = true
-                    if overrideEnabled { applyOverride() }
-                    _ = await env.connection.probeNow(reason: "settings")
-                    isProbing = false
+        }
+        .padding(20)
+        .background {
+            RoundedRectangle(cornerRadius: 22)
+                .fill(Color(.secondarySystemGroupedBackground))
+                .overlay {
+                    LinearGradient(colors: [.indigo.opacity(0.13), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .clipShape(.rect(cornerRadius: 22))
                 }
-            } label: {
-                if isProbing {
-                    ProgressView()
-                } else {
-                    Label("Test Connection", systemImage: "bolt.horizontal.circle")
-                }
-            }
-        } header: {
-            Text("Connection")
         }
     }
+}
 
-    // MARK: - Storage
+struct PreferenceLabel: View {
+    let title: String
+    let icon: String
+    let color: Color
 
-    private var storageSection: some View {
-        Section {
-            LabeledContent {
-                Text(ByteCountFormatter.string(fromByteCount: diskUsage, countStyle: .file))
-                    .foregroundStyle(.secondary)
-            } label: {
-                Label("Used", systemImage: "internaldrive.fill")
-            }
-
-            Picker(selection: Binding(
-                get: { env.urlStore.diskCacheLimitBytes },
-                set: { env.urlStore.setDiskCacheLimitBytes($0) }
-            )) {
-                ForEach(ServerURLStore.diskCacheLimitChoices, id: \.bytes) { choice in
-                    Text(choice.label).tag(choice.bytes)
-                }
-            } label: {
-                Label("Limit", systemImage: "gauge.with.dots.needle.33percent")
-            }
-
-            Button(role: .destructive) {
-                Task {
-                    isClearing = true
-                    await env.mediaCache.clearAll()
-                    await refreshDiskUsage()
-                    isClearing = false
-                    statusMessage = "Cache cleared"
-                }
-            } label: {
-                if isClearing {
-                    ProgressView()
-                } else {
-                    Label("Clear Cache", systemImage: "trash")
-                }
-            }
-
-            if let statusMessage {
-                Text(statusMessage)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Storage & Cache")
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .background(color.gradient, in: .rect(cornerRadius: 12))
+            Text(title)
+                .font(.system(.headline, design: .rounded, weight: .semibold))
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
         }
-    }
-
-    // MARK: - Security
-
-    private var securitySection: some View {
-        Section {
-            Toggle(isOn: $lock.appLockEnabled) {
-                Label("Face ID / Passcode", systemImage: "lock.fill")
-            }
-        } header: {
-            Text("Security")
-        }
-    }
-
-    // MARK: - About
-
-    private var aboutSection: some View {
-        Section {
-            LabeledContent {
-                Text(appVersion)
-                    .foregroundStyle(.secondary)
-            } label: {
-                Label("Version", systemImage: "info.circle.fill")
-            }
-
-            LabeledContent {
-                Text(env.connection.state.health?.status ?? env.connection.state.mode.displayName)
-                    .foregroundStyle(.secondary)
-            } label: {
-                Label("Status", systemImage: "checkmark.seal.fill")
-            }
-
-            if let health = env.connection.state.health {
-                LabeledContent {
-                    Text("\(health.counts.albums)")
-                        .foregroundStyle(.secondary)
-                } label: {
-                    Label("Albums", systemImage: "rectangle.stack.fill")
-                }
-                LabeledContent {
-                    Text("\(health.counts.media)")
-                        .foregroundStyle(.secondary)
-                } label: {
-                    Label("Media", systemImage: "photo.fill")
-                }
-            }
-        } header: {
-            Text("About")
-        }
-    }
-
-    private var modeColor: Color {
-        switch env.connection.state.mode {
-        case .lan: return .green
-        case .tailscale: return .teal
-        case .unknown: return .orange
-        case .offline: return .red
-        }
-    }
-
-    private func settingsIcon(_ systemImage: String, color: Color) -> some View {
-        Image(systemName: systemImage)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
-            .background(color.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-    }
-
-    private func applyOverride() {
-        let trimmed = overrideDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            env.urlStore.setManualOverride(nil)
-            overrideEnabled = false
-            return
-        }
-        env.urlStore.setManualOverride(trimmed)
-        Task { _ = await env.connection.probeNow(reason: "override-apply") }
-    }
-
-    private func refreshDiskUsage() async {
-        diskUsage = await env.mediaCache.diskUsageBytes()
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+        .contentShape(Rectangle())
     }
 }

@@ -74,6 +74,31 @@ final class ServerConnectionResolverTests: XCTestCase {
         XCTAssertEqual(selected?.host, "honeybase.local")
     }
 
+    func testNetworkChangeProbeIgnoresAJustFinishedProbe() {
+        let scheduled = Date()
+        XCTAssertTrue(
+            ServerConnectionManager.shouldRunScheduledProbe(
+                reason: "network-change",
+                lastProbeAt: scheduled.addingTimeInterval(0.2),
+                scheduledAt: scheduled
+            )
+        )
+        XCTAssertFalse(
+            ServerConnectionManager.shouldRunScheduledProbe(
+                reason: "foreground",
+                lastProbeAt: scheduled.addingTimeInterval(0.2),
+                scheduledAt: scheduled
+            )
+        )
+        XCTAssertTrue(
+            ServerConnectionManager.shouldRunScheduledProbe(
+                reason: "foreground",
+                lastProbeAt: scheduled.addingTimeInterval(-0.2),
+                scheduledAt: scheduled
+            )
+        )
+    }
+
     func testFallbackToTailscaleWhenLANFails() {
         let candidates = [
             "http://offline.local:8420",

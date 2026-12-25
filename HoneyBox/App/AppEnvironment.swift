@@ -42,6 +42,7 @@ final class AppEnvironment: ObservableObject {
     }
 
     func bootstrap() async {
+        await mediaCache.setConnection(connection)
         await mediaCache.setDiskLimitBytes(urlStore.diskCacheLimitBytes)
         if !urlStore.needsServerSetup {
             await connection.probeNow(reason: "launch")

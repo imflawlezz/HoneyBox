@@ -164,7 +164,7 @@ final class HoneyBaseAPIClient {
     }
 
     private func post<T: Decodable>(_ path: String) async throws -> T {
-        try await withTransportRetry {
+        try await withTransportRetry(canReplay: false) {
             let url = try makeURL(path)
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
@@ -172,8 +172,8 @@ final class HoneyBaseAPIClient {
         }
     }
 
-    private func post<T: Decodable, Body: Encodable>(_ path: String, body: Body) async throws -> T {
-        try await withTransportRetry {
+    private func post<T: Decodable>(_ path: String, body: FavoriteToggleRequest) async throws -> T {
+        try await withTransportRetry(canReplay: body.isFavorite != nil) {
             let url = try makeURL(path)
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
@@ -184,19 +184,28 @@ final class HoneyBaseAPIClient {
     }
 
     /// On LAN/Tailscale transport failure, re-probe once and rebuild the URL against the new base.
-    private func withTransportRetry<T>(_ body: () async throws -> T) async throws -> T {
+    private func withTransportRetry<T>(canReplay: Bool = true, _ body: () async throws -> T) async throws -> T {
+        if baseURL == nil && (!connection.state.isConfirmedOffline || connection.isProbing) {
+            await connection.probeNow(reason: "api")
+        }
+        try Task.checkCancellation()
+        let lastProbe = connection.state.lastProbeAt
         do {
             return try await body()
         } catch {
             if TaskCancellation.isCancellation(error) { throw error }
             guard NetworkRecovery.isTransportFailure(error) else { throw error }
-            _ = await connection.probeNow(reason: "api-transport-retry")
-            if Task.isCancelled { throw CancellationError() }
+            if connection.state.lastProbeAt == lastProbe {
+                await connection.probeNow(reason: "api-transport-retry")
+            }
+            try Task.checkCancellation()
+            guard canReplay, baseURL != nil else { throw error }
             return try await body()
         }
     }
 
     private func send<T: Decodable>(_ request: URLRequest) async throws -> T {
+        let server = baseURL
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw HoneyBaseAPIError.httpStatus(-1, nil)
@@ -205,6 +214,7 @@ final class HoneyBaseAPIClient {
             let body = String(data: data, encoding: .utf8)
             throw HoneyBaseAPIError.httpStatus(http.statusCode, body)
         }
+        if let server { connection.receivedResponse(from: server) }
         do {
             return try decoder.decode(T.self, from: data)
         } catch {

@@ -1,108 +1,70 @@
 import SwiftUI
 
 struct ServerSetupView: View {
-    @ObservedObject var env: AppEnvironment
-    var isFirstRun: Bool = false
+    private struct Address: Identifiable {
+        let id = UUID()
+        var text = ""
+        var url: URL? { ServerConnectionManager.normalizeBaseURL(text) }
+    }
 
-    @State private var urlsText: String = ""
-    @State private var overrideText: String = ""
-    @State private var statusMessage: String?
-    @State private var isTesting = false
+    @ObservedObject var env: AppEnvironment
+    var isFirstRun = false
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focus: UUID?
+    @State private var addresses: [Address] = []
 
     var body: some View {
         List {
             Section {
-                Text(
-                    isFirstRun
-                    ? "Add HoneyBase URLs in priority order. LAN first, then Tailscale."
-                    : "Probed top-down via GET /api/health."
-                )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .listRowBackground(Color.clear)
-            }
-
-            Section {
-                TextEditor(text: $urlsText)
-                    .font(.body.monospaced())
-                    .frame(minHeight: 120)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                Text(ServerURLStore.placeholderHints.joined(separator: "\n"))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            } header: {
-                Label("Server URLs", systemImage: "link")
-            }
-
-            Section {
-                TextField("https://… or http://…", text: $overrideText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .font(.body.monospaced())
-            } header: {
-                Label("Manual Override", systemImage: "hand.raised.fill")
-            }
-
-            Section {
-                Button {
-                    save()
-                } label: {
-                    Label("Save", systemImage: "checkmark.circle.fill")
-                }
-
-                Button {
-                    Task { await testConnection() }
-                } label: {
-                    if isTesting {
-                        ProgressView()
-                    } else {
-                        Label("Test Connection", systemImage: "bolt.horizontal.circle")
+                ForEach($addresses) { $address in
+                    HStack {
+                        TextField("Server address", text: $address.text)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focus, equals: address.id)
+                            .submitLabel(.done)
+                        if !address.text.isEmpty && address.url == nil {
+                            Image(systemName: "exclamationmark.circle")
+                                .foregroundStyle(.orange)
+                                .accessibilityLabel("Invalid address")
+                        }
                     }
                 }
-                .disabled(isTesting)
-            }
+                .onDelete { addresses.remove(atOffsets: $0) }
+                .onMove { addresses.move(fromOffsets: $0, toOffset: $1) }
 
-            if let statusMessage {
-                Section {
-                    Text(statusMessage)
-                        .font(.footnote)
-                        .foregroundStyle(statusMessage.hasPrefix("OK") ? Color.secondary : Color.red)
-                        .textSelection(.enabled)
-                } header: {
-                    Label("Status", systemImage: "waveform.path.ecg")
+                Button {
+                    let row = Address()
+                    addresses.append(row)
+                    focus = row.id
+                } label: {
+                    Label("Add Server", systemImage: "plus.circle.fill")
                 }
+            } footer: {
+                if addresses.count > 1 { Text("Servers are tried from top to bottom.") }
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(isFirstRun ? "HoneyBase Server" : "Server URLs")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            urlsText = env.urlStore.candidateURLs.joined(separator: "\n")
-            overrideText = env.urlStore.manualOverrideURL ?? ""
+        .navigationTitle("Servers")
+        .toolbar {
+            ConnectionToolbar(connection: env.connection)
+            ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    env.urlStore.setCandidateURLs(addresses.map(\.text))
+                    if !isFirstRun {
+                        Task { await env.connection.probeNow(reason: "settings") }
+                        dismiss()
+                    }
+                }
+                .disabled(!addresses.contains { $0.url != nil } ||
+                          addresses.contains { !$0.text.isEmpty && $0.url == nil })
+            }
         }
-    }
-
-    private func save() {
-        let lines = urlsText
-            .split(whereSeparator: \.isNewline)
-            .map(String.init)
-        env.urlStore.setCandidateURLs(lines)
-        env.urlStore.setManualOverride(overrideText.isEmpty ? nil : overrideText)
-        statusMessage = "Saved"
-    }
-
-    private func testConnection() async {
-        save()
-        isTesting = true
-        defer { isTesting = false }
-        let state = await env.connection.probeNow(reason: "settings-test")
-        if let base = state.baseURL {
-            let version = state.health?.version ?? "?"
-            statusMessage = "OK · \(state.mode.displayName) · \(base.absoluteString) · v\(version)"
-        } else {
-            statusMessage = state.lastError ?? "Unreachable"
+        .onAppear {
+            addresses = env.urlStore.candidateURLs.map { Address(text: $0) }
+            if addresses.isEmpty { addresses = [Address()] }
         }
     }
 }

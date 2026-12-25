@@ -9,11 +9,9 @@ private enum AppTab: Hashable {
 
 struct MainTabView: View {
     @ObservedObject var env: AppEnvironment
-    @EnvironmentObject private var lock: AppLockManager
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: AppTab = .home
     @State private var keyboardVisible = false
-    @State private var hasPromptedThisActiveCycle = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -33,7 +31,7 @@ struct MainTabView: View {
                 }
             }
 
-            Tab("Authors", systemImage: "person.2.fill", value: .authors) {
+            Tab("Artists", systemImage: "person.2.fill", value: .authors) {
                 NavigationStack {
                     AuthorsListView(env: env)
                 }
@@ -45,7 +43,7 @@ struct MainTabView: View {
                 }
             }
         }
-        .tint(.accentColor)
+        .modifier(ConnectionFeedback(connection: env.connection))
         .simultaneousGesture(
             keyboardVisible
                 ? TapGesture().onEnded { KeyboardDismiss.hide() }
@@ -56,30 +54,6 @@ struct MainTabView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardVisible = false
-        }
-        .onChange(of: scenePhase) { _, phase in
-            env.handleScenePhase(phase)
-            guard lock.appLockEnabled else { return }
-            switch phase {
-            case .active:
-                guard !lock.isUnlocked else { return }
-                guard !lock.isAuthenticating else { return }
-                guard !hasPromptedThisActiveCycle else { return }
-                hasPromptedThisActiveCycle = true
-                lock.lockNow()
-                Task { await lock.authenticate() }
-            case .background:
-                hasPromptedThisActiveCycle = false
-                lock.lockNow()
-            case .inactive:
-                if !lock.isAuthenticating {
-                    hasPromptedThisActiveCycle = false
-                    lock.lockNow()
-                }
-            @unknown default:
-                hasPromptedThisActiveCycle = false
-                lock.lockNow()
-            }
         }
     }
 }

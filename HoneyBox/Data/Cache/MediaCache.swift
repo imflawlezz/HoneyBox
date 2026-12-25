@@ -21,7 +21,8 @@ actor MediaCache {
     // Conservative free space from the last LRU scan. Avoid walking the cache
     // directory for each thumbnail, avatar and photo in a prefetch batch.
     private var remainingDiskBytes: Int64 = 0
-    private var ioSession: URLSession
+    private let ioSession: URLSession
+    private weak var connection: ServerConnectionManager?
     private var inflightDownloads: [String: Task<Data, Error>] = [:]
 
     init(
@@ -48,6 +49,10 @@ actor MediaCache {
         memory.totalCostLimit = 120 * 1024 * 1024
         memory.countLimit = 500
         try? fileManager.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
+    }
+
+    func setConnection(_ connection: ServerConnectionManager) {
+        self.connection = connection
     }
 
     func setDiskLimitBytes(_ bytes: Int64) {
@@ -136,15 +141,27 @@ actor MediaCache {
         }
 
         let task = Task<Data, Error> {
-            let (data, response) = try await ioSession.data(from: url)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw URLError(.badServerResponse)
+            do {
+                return try await fetch(url)
+            } catch {
+                guard NetworkRecovery.isTransportFailure(error) else { throw error }
+                try await Task.sleep(for: .milliseconds(350))
+                if let connection, !(await connection.shouldRetryMedia(url)) { throw error }
+                try Task.checkCancellation()
+                return try await fetch(url)
             }
-            return data
         }
         inflightDownloads[key] = task
         defer { inflightDownloads[key] = nil }
         return try await task.value
+    }
+
+    private func fetch(_ url: URL) async throws -> Data {
+        let (data, response) = try await ioSession.data(from: url)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        return data
     }
 
     // MARK: - Disk LRU

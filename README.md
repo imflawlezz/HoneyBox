@@ -34,7 +34,7 @@ JSON uses `snake_case`. Relative media URLs are resolved against the active serv
 - **Авторы (Authors):** Author list and profiles with avatars, bios, platform links, and album grids.
 - **Поиск (Search):** Unified search plus browse works/characters and their tagged albums.
 - **Viewer:** Pinch/double-tap zoom, video playback via HTTP Range, share/save, media favorite toggle.
-- **Settings:** Active server / LAN vs Tailscale mode, editable URL list + override, cache limit & clear, optional Face ID lock.
+- **Settings** lets you edit server addresses in priority order, set a cache limit and clear cached media.
 
 ## Project layout
 

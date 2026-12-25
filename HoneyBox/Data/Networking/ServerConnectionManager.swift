@@ -25,6 +25,11 @@ struct ServerConnectionState: Hashable, Sendable {
     var lastError: String?
     var lastProbeAt: Date?
 
+    // At launch we have no URL yet. Only a completed probe can confirm a loss.
+    var isConfirmedOffline: Bool {
+        mode == .offline && baseURL == nil && lastProbeAt != nil
+    }
+
     static let offline = ServerConnectionState(
         baseURL: nil,
         mode: .offline,
@@ -32,6 +37,16 @@ struct ServerConnectionState: Hashable, Sendable {
         lastError: nil,
         lastProbeAt: nil
     )
+}
+
+@MainActor
+final class MediaReloadPulse: ObservableObject {
+    static let shared = MediaReloadPulse()
+    @Published private(set) var generation = 0
+
+    func bump() {
+        generation += 1
+    }
 }
 
 /// Probes configured HoneyBase candidate URLs via `GET /api/health` and picks the first reachable one.
@@ -46,14 +61,17 @@ final class ServerConnectionManager: ObservableObject {
     private let pathMonitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "dev.imflawlezz.HoneyBox.pathMonitor")
     private var probeTask: Task<Void, Never>?
+    private var activeProbe: Task<Void, Never>?
+    private var probingAddresses: [String] = []
+    private var lastAPIResponse: Date?
     private let lanTimeout: TimeInterval
     private let remoteTimeout: TimeInterval
     private let session: URLSession
 
     init(
         urlStore: ServerURLStore,
-        lanTimeout: TimeInterval = 1.5,
-        remoteTimeout: TimeInterval = 4.0,
+        lanTimeout: TimeInterval = 2.5,
+        remoteTimeout: TimeInterval = 5.0,
         session: URLSession? = nil
     ) {
         self.urlStore = urlStore
@@ -87,70 +105,105 @@ final class ServerConnectionManager: ObservableObject {
     func scheduleProbe(reason: String) {
         probeTask?.cancel()
         probeTask = Task { [weak self] in
-            // Debounce rapid path updates.
-            try? await Task.sleep(nanoseconds: 150_000_000)
-            guard !Task.isCancelled else { return }
-            await self?.probeNow(reason: reason)
+            let scheduled = Date()
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self,
+                  Self.shouldRunScheduledProbe(
+                    reason: reason,
+                    lastProbeAt: self.state.lastProbeAt,
+                    scheduledAt: scheduled
+                  ) else { return }
+            await self.probeNow(reason: reason, force: reason == "network-change")
         }
     }
 
     @discardableResult
-    func probeNow(reason: String = "manual") async -> ServerConnectionState {
-        isProbing = true
-        defer { isProbing = false }
+    func probeNow(reason: String = "manual", force: Bool = false) async -> ServerConnectionState {
+        guard !Task.isCancelled else { return state }
+        let candidates = urlStore.candidateURLs
+        if !force, let activeProbe, probingAddresses == candidates {
+            await activeProbe.value
+            return state
+        }
 
-        let candidates = urlStore.probeURLStrings()
+        // The probe belongs to the connection, independent of any one screen's lifetime.
+        activeProbe?.cancel()
+        probingAddresses = candidates
+        isProbing = true
+        let probe = Task {
+            await self.checkServers(candidates)
+            guard !Task.isCancelled else { return }
+            self.activeProbe = nil
+            self.isProbing = false
+        }
+        activeProbe = probe
+        await probe.value
+        return state
+    }
+
+    func receivedResponse(from base: URL) {
+        if base == state.baseURL { lastAPIResponse = Date() }
+    }
+
+    func shouldRetryMedia(_ url: URL) async -> Bool {
+        guard let base = state.baseURL else { return false }
+        guard base.host == url.host, base.port == url.port, base.scheme == url.scheme else {
+            // External image hosts do not determine the library's availability.
+            return !urlStore.candidateURLs.compactMap(Self.normalizeBaseURL).contains {
+                $0.host == url.host && $0.port == url.port && $0.scheme == url.scheme
+            }
+        }
+        if isProbing || (state.lastProbeAt ?? .distantPast).timeIntervalSinceNow < -2 {
+            await probeNow(reason: "media")
+        }
+        // Same-host recovery retries this URL. A new base reloads through the image task ID.
+        return state.baseURL == base
+    }
+
+    private func checkServers(_ candidates: [String]) async {
         guard !candidates.isEmpty else {
             state = ServerConnectionState(
                 baseURL: nil,
                 mode: .offline,
                 health: nil,
                 lastError: "Add a HoneyBase server URL in Settings.",
-                lastProbeAt: Date()
+                lastProbeAt: nil
             )
-            return state
+            return
         }
 
-        // Keep the previous live connection while probing so a cancelled refresh
-        // never flashes Offline or wipes the active URL.
-        let previous = state
+        let started = Date()
+        let servers = candidates.compactMap(Self.normalizeBaseURL)
+        let current = state.baseURL.flatMap { servers.contains($0) ? $0 : nil }
         var lastError: String?
-        for candidate in candidates {
-            if Task.isCancelled {
-                return previous
+        // Try fallbacks immediately. Confirm a failure on the previously working route
+        // before clearing it, especially while switching between Wi-Fi and cellular.
+        for (index, base) in (servers + [current].compactMap { $0 }).enumerated() {
+            if index == servers.count {
+                if (lastAPIResponse ?? .distantPast) >= started { return }
+                try? await Task.sleep(for: .milliseconds(500))
             }
-            guard let base = Self.normalizeBaseURL(candidate) else {
-                lastError = "Invalid URL: \(candidate)"
-                continue
-            }
-            let timeout = Self.looksLikeLAN(base) ? lanTimeout : remoteTimeout
+            guard !Task.isCancelled, candidates == urlStore.candidateURLs else { return }
             do {
                 let health = try await Self.probeHealth(
-                    baseURL: base,
-                    session: session,
-                    timeout: timeout
+                    baseURL: base, session: session,
+                    timeout: Self.looksLikeLAN(base) ? lanTimeout : remoteTimeout
                 )
-                let mode = Self.inferMode(for: base)
+                guard !Task.isCancelled, candidates == urlStore.candidateURLs else { return }
                 state = ServerConnectionState(
-                    baseURL: base,
-                    mode: mode,
-                    health: health,
-                    lastError: nil,
-                    lastProbeAt: Date()
+                    baseURL: base, mode: Self.inferMode(for: base), health: health,
+                    lastError: nil, lastProbeAt: Date()
                 )
-                return state
+                MediaReloadPulse.shared.bump()
+                return
             } catch {
-                if TaskCancellation.isCancellation(error) {
-                    return previous
-                }
+                if TaskCancellation.isCancellation(error) { return }
                 lastError = Self.diagnosticMessage(for: base, error: error)
             }
         }
 
-        if Task.isCancelled {
-            return previous
-        }
-
+        guard !Task.isCancelled, candidates == urlStore.candidateURLs,
+              current == nil || (lastAPIResponse ?? .distantPast) < started else { return }
         state = ServerConnectionState(
             baseURL: nil,
             mode: .offline,
@@ -158,7 +211,6 @@ final class ServerConnectionManager: ObservableObject {
             lastError: lastError ?? "No HoneyBase server reachable.",
             lastProbeAt: Date()
         )
-        return state
     }
 
     nonisolated static func diagnosticMessage(for baseURL: URL, error: Error) -> String {
@@ -195,7 +247,9 @@ final class ServerConnectionManager: ObservableObject {
             let looksTailscale = lower.contains(".ts.net") || lower.hasPrefix("100.")
             value = (looksTailscale ? "https://" : "http://") + value
         }
-        guard var components = URLComponents(string: value) else { return nil }
+        guard var components = URLComponents(string: value),
+              let host = components.host, !host.isEmpty,
+              components.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
         let scheme = (components.scheme ?? "http").lowercased()
         guard scheme == "http" || scheme == "https" else { return nil }
         components.scheme = scheme
@@ -231,6 +285,15 @@ final class ServerConnectionManager: ObservableObject {
         if looksLikeLAN(url) { return .lan }
         if looksLikeTailscale(url) { return .tailscale }
         return .unknown
+    }
+
+    nonisolated static func shouldRunScheduledProbe(
+        reason: String,
+        lastProbeAt: Date?,
+        scheduledAt: Date
+    ) -> Bool {
+        if reason == "network-change" { return true }
+        return (lastProbeAt ?? .distantPast) < scheduledAt
     }
 
     /// Priority-order probe: returns the first reachable base URL.

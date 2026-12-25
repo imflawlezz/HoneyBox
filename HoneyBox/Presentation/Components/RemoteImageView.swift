@@ -9,10 +9,13 @@ struct RemoteImageView: View {
     var maxPointSize: CGFloat? = nil
     var contentMode: ContentMode = .fill
     var loadPriority: TaskPriority = .userInitiated
+    var showsPlaceholder = true
 
     @Environment(\.displayScale) private var displayScale
+    @ObservedObject private var reloadPulse = MediaReloadPulse.shared
     @State private var image: UIImage?
     @State private var failed = false
+    @State private var retry = 0
 
     private var decodeMaxPixelSize: CGFloat {
         if let maxPointSize {
@@ -28,6 +31,8 @@ struct RemoteImageView: View {
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: contentMode)
+            } else if !showsPlaceholder {
+                Color.clear
             } else if failed {
                 ZStack {
                     Color(.secondarySystemFill)
@@ -41,15 +46,18 @@ struct RemoteImageView: View {
                 }
             }
         }
-        // `url` already encodes the active base host; when LAN ↔ Tailscale flips,
-        // absolute URLs change and this task reloads (clearing a prior failure).
+        // Host changes rewrite `url` and restart the load. A later successful
+        // probe retries the same URL after a failure.
         .task(id: taskID, priority: loadPriority) {
             await load()
+        }
+        .onChange(of: reloadPulse.generation) { _, _ in
+            if failed { retry += 1 }
         }
     }
 
     private var taskID: String {
-        "\(url?.absoluteString ?? "nil")|\(kind.rawValue)|\(MediaCache.bucketedPixelSize(decodeMaxPixelSize))"
+        "\(url?.absoluteString ?? "nil")|\(kind.rawValue)|\(MediaCache.bucketedPixelSize(decodeMaxPixelSize))|\(retry)"
     }
 
     private func load() async {
