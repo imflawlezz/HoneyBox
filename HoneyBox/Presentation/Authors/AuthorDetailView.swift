@@ -7,66 +7,36 @@ struct AuthorDetailView: View {
     @State private var detail: AuthorDetail?
     @State private var errorMessage: String?
     @State private var isLoading = false
-    @State private var sortOption: AlbumSortOption = .newest
     @State private var filterOption: AlbumFilterOption = .all
-
-    private var displayedAlbums: [AlbumCard] {
-        LibraryBrowsing.sortedAlbums(
-            detail?.albums ?? [],
-            sort: sortOption,
-            filter: filterOption
-        )
-    }
+    @State private var nameVisible = true
 
     var body: some View {
         GeometryReader { geo in
-            let tile = GalleryGridMetrics.albumTileWidth(containerWidth: geo.size.width)
-            let columns = Array(
-                repeating: GridItem(.fixed(tile), spacing: GalleryGridMetrics.albumSpacing),
-                count: 2
-            )
-
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    header
-                        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-                    sources
-                        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-
-                    if !(detail?.albums ?? []).isEmpty {
-                        Label("Albums", systemImage: "rectangle.stack.fill")
-                            .font(.headline)
-                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-
-                        LazyVGrid(columns: columns, spacing: GalleryGridMetrics.albumSpacing) {
-                            ForEach(displayedAlbums) { album in
-                                NavigationLink {
-                                    AlbumDetailView(env: env, albumId: album.id)
-                                } label: {
-                                    AlbumCoverTile(
-                                        coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
-                                        title: album.title,
-                                        subtitle: nil,
-                                        cardWidth: tile,
-                                        cornerRadius: GalleryGridMetrics.albumCorner,
-                                        showOverlayText: true
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-                        .padding(.bottom, 24)
+                VStack(spacing: 12) {
+                    if let detail {
+                        header(detail, width: geo.size.width)
+                        AlbumBrowserSection(
+                            env: env, albums: detail.albums, width: geo.size.width,
+                            filter: filterOption, showsArtist: false
+                        )
                     }
                 }
                 .padding(.top, 8)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
-        .navigationTitle(detail?.name ?? "Author")
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(nameVisible ? "" : (detail?.name ?? "Artist"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { albumBrowsingToolbar }
-        .task { await load() }
+        .toolbar {
+            ConnectionToolbar(connection: env.connection)
+            AlbumFilterToolbar(filter: $filterOption)
+        }
+        .task(id: env.connection.state.isConfirmedOffline) {
+            guard !env.connection.state.isConfirmedOffline else { return }
+            if detail == nil { await load() }
+        }
         .refreshable { await load() }
         .overlay {
             if isLoading && detail == nil {
@@ -83,90 +53,78 @@ struct AuthorDetailView: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var albumBrowsingToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Menu {
-                Picker("Filter", selection: $filterOption) {
-                    ForEach(AlbumFilterOption.allCases) { option in
-                        Label(option.title, systemImage: option.systemImage)
-                            .tag(option)
-                    }
-                }
-            } label: {
-                Image(systemName: "line.3.horizontal.decrease.circle")
+    private func header(_ artist: AuthorDetail, width: CGFloat) -> some View {
+        VStack(spacing: 10) {
+            CoverCollage(
+                seed: artist.id,
+                covers: artist.albums.artworkPaths.compactMap { env.api.absoluteURL(for: $0) }
+            )
+            .frame(height: min(216, width * 0.43))
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+
+            ArtistAvatar(id: artist.id, name: artist.name, url: env.api.absoluteURL(for: artist.avatarUrl), size: 96)
+                .background(Circle().fill(Color(.systemGroupedBackground)).padding(-5))
+                .padding(.top, -58)
+
+            Text(artist.name)
+                .font(.system(.title, design: .rounded, weight: .bold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+                .accessibilityAddTraits(.isHeader)
+                .onScrollVisibilityChange { nameVisible = $0 }
+
+            ArtistCounts(albums: artist.albumCount ?? artist.albums.count, media: artist.mediaCount)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            if let bio = artist.bio?.trimmingCharacters(in: .whitespacesAndNewlines), !bio.isEmpty {
+                Text(bio)
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 540)
+                    .padding(.horizontal, 24)
             }
-            .accessibilityLabel("Filter")
 
-            Menu {
-                Picker("Sort", selection: $sortOption) {
-                    ForEach(AlbumSortOption.allCases) { option in
-                        Label(option.title, systemImage: option.systemImage)
-                            .tag(option)
-                    }
-                }
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-            }
-            .accessibilityLabel("Sort")
-        }
-    }
-
-    @ViewBuilder
-    private var header: some View {
-        if let detail {
-            HStack(alignment: .top, spacing: 16) {
-                RemoteImageView(
-                    url: env.api.absoluteURL(for: detail.avatarUrl),
-                    kind: .avatar,
-                    maxPointSize: 88
-                )
-                .frame(width: 88, height: 88)
-                .clipShape(Circle())
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(detail.name)
-                        .font(.title2.weight(.bold))
+            if let sources = artist.sources, !sources.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        if let albums = detail.albumCount {
-                            Label("\(albums)", systemImage: "rectangle.stack")
-                        }
-                        if let media = detail.mediaCount {
-                            Label("\(media)", systemImage: "photo")
+                        ForEach(sources) { source in
+                            if let raw = source.url, let url = URL(string: raw), url.scheme != nil {
+                                Link(destination: url) {
+                                    sourceLabel(source, linked: true)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                sourceLabel(source, linked: false)
+                            }
                         }
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    if let bio = detail.bio, !bio.isEmpty {
-                        Text(bio)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
                 }
+                .defaultScrollAnchor(.center, for: .alignment)
+                .scrollClipDisabled()
             }
         }
     }
 
-    @ViewBuilder
-    private var sources: some View {
-        if let sources = detail?.sources, !sources.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Links", systemImage: "link")
-                    .font(.headline)
-                ForEach(sources) { source in
-                    if let urlString = source.url, let url = URL(string: urlString) {
-                        Link(destination: url) {
-                            Label("\(source.platform): \(source.handle)", systemImage: "link")
-                                .font(.subheadline)
-                        }
-                    } else {
-                        Text("\(source.platform): \(source.handle)")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+    private func sourceLabel(_ source: AuthorSource, linked: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(source.platform.capitalized)
+                .fontWeight(.semibold)
+            if !source.handle.isEmpty {
+                Text(source.handle).foregroundStyle(.secondary)
+            }
+            if linked {
+                Image(systemName: "arrow.up.right").font(.caption2.bold())
             }
         }
+        .font(.subheadline)
+        .lineLimit(1)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .honeyGlass(linked ? .interactive : .regular)
     }
 
     private func load() async {

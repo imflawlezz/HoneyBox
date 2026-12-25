@@ -6,7 +6,6 @@ struct HomeView: View {
     @State private var home: HomeResponse?
     @State private var errorMessage: String?
     @State private var isLoading = false
-    @State private var isProbing = false
     @State private var isShuffling = false
     @State private var shuffleTick = 0
 
@@ -14,46 +13,40 @@ struct HomeView: View {
     private let rowSpacing: CGFloat = 12
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                authorsRow(home?.authors ?? [])
-                albumRow(.latest)
-                if let watched = home?.recentlyViewedAlbums, !watched.isEmpty {
-                    albumRow(.lastWatched)
-                }
-                albumRow(.favorites)
-                if home != nil {
-                    randomRow
-                }
+        let offline = env.connection.state.isConfirmedOffline
+        ZStack {
+            if offline {
+                unavailable(offline: true)
+            } else if let home {
+                library(home)
+            } else if errorMessage != nil && !isLoading {
+                unavailable(offline: false)
+            } else {
+                ProgressView()
             }
-            .padding(.top, 4)
-            .padding(.bottom, 8)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemGroupedBackground))
         .navigationTitle("HoneyBox")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
+            ConnectionToolbar(connection: env.connection)
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink {
-                    SettingsView(env: env)
+                    HomeMenu(env: env, home: home)
                 } label: {
-                    Image(systemName: "gearshape")
+                    Image(systemName: "line.3.horizontal")
+                        .foregroundStyle(.primary)
                 }
-                .accessibilityLabel("Settings")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                connectionStatusButton
+                .accessibilityLabel("Menu")
             }
         }
-        .refreshable { await load() }
-        .task { await load() }
-        .overlay {
-            if isLoading && home == nil {
-                ProgressView()
-            }
+        .task(id: offline) {
+            errorMessage = nil
+            if !offline { await load() }
         }
-        .alert("Error", isPresented: Binding(
-            get: { errorMessage != nil },
+        .alert("Couldn’t update library", isPresented: Binding(
+            get: { !offline && home != nil && errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
             Button("OK", role: .cancel) {}
@@ -62,42 +55,67 @@ struct HomeView: View {
         }
     }
 
-    private var connectionStatusButton: some View {
-        let mode = env.connection.state.mode
-        let color: Color = {
-            switch mode {
-            case .lan: return .green
-            case .tailscale: return .teal
-            case .unknown: return .orange
-            case .offline: return .red
+    private func unavailable(offline: Bool) -> some View {
+        ContentUnavailableView {
+            VStack(spacing: 18) {
+                Image(systemName: offline ? "wifi.slash" : "photo.on.rectangle.angled")
+                    .font(.system(size: 36, weight: .medium))
+                    .foregroundStyle(.indigo)
+                    .frame(width: 86, height: 86)
+                    .background(.indigo.opacity(0.12), in: Circle())
+                    .accessibilityHidden(true)
+                Text(offline ? "You’re offline" : "Library unavailable")
+                    .font(.system(.title2, design: .rounded, weight: .bold))
             }
-        }()
-
-        return Button {
-            Task {
-                isProbing = true
-                _ = await env.connection.probeNow(reason: "home-status")
-                isProbing = false
-            }
-        } label: {
-            ZStack {
-                Circle()
-                    .fill(color.opacity(0.22))
-                    .frame(width: 28, height: 28)
-                if isProbing {
-                    ProgressView()
-                        .controlSize(.mini)
-                } else {
-                    Circle()
-                        .fill(color)
-                        .frame(width: 10, height: 10)
+        } description: {
+            Text(offline
+                 ? "Your library will appear when HoneyBase reconnects."
+                 : "We couldn’t load your library. Try again in a moment.")
+                .frame(maxWidth: 280)
+        } actions: {
+            Button {
+                Task {
+                    if offline {
+                        await env.connection.probeNow(reason: "home-retry")
+                    } else {
+                        await load()
+                    }
                 }
+            } label: {
+                Label("Try Again", systemImage: "arrow.clockwise")
+                    .font(.headline)
             }
-            .honeyGlass(.regular, in: .circle)
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .disabled(offline ? env.connection.isProbing : isLoading)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Server \(mode.displayName)")
-        .accessibilityHint("Double tap to re-check connection")
+    }
+
+    private func library(_ home: HomeResponse) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if !home.authors.isEmpty { authorsRow(home.authors) }
+                if !home.recentAlbums.isEmpty { albumRow(.latest) }
+                if !home.recentlyViewedAlbums.isEmpty { albumRow(.lastWatched) }
+                if !home.favoriteAlbums.isEmpty { albumRow(.favorites) }
+                if !env.homeRandomAlbums.isEmpty { randomRow }
+            }
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+        }
+        .refreshable { await load() }
+        .overlay {
+            if home.authors.isEmpty && home.recentAlbums.isEmpty &&
+                home.recentlyViewedAlbums.isEmpty && home.favoriteAlbums.isEmpty &&
+                env.homeRandomAlbums.isEmpty {
+                EmptyStateView(
+                    title: "No albums yet",
+                    message: "Albums added to HoneyBase will appear here.",
+                    systemImage: "photo.on.rectangle"
+                )
+                .allowsHitTesting(false)
+            }
+        }
     }
 
     private func sectionHeader<More: View>(
@@ -197,7 +215,7 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: rowSpacing) {
                     ForEach(items) { album in
-                        HomeAlbumLink(env: env, album: album, width: GalleryGridMetrics.homeCardWidth)
+                        AlbumCoverLink(env: env, album: album, width: GalleryGridMetrics.homeCardWidth)
                     }
                 }
                 .padding(.horizontal, sectionPadding)
@@ -207,12 +225,12 @@ struct HomeView: View {
 
     private func authorsRow(_ authors: [AuthorSummary]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            sectionHeader("Authors", symbol: "person.2.fill", color: .indigo) {
+            sectionHeader("Artists", symbol: "person.2.fill", color: .indigo) {
                 Button(action: onOpenAuthors) {
                     moreLabel
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("More Authors")
+                .accessibilityLabel("More Artists")
             }
 
             if !authors.isEmpty {
@@ -247,12 +265,13 @@ struct HomeView: View {
     }
 
     private func load() async {
+        guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
 
         if env.connection.state.baseURL == nil {
             await env.connection.probeNow(reason: "home")
-            if Task.isCancelled { return }
+            if Task.isCancelled || env.connection.state.baseURL == nil { return }
         }
 
         do {
@@ -263,8 +282,7 @@ struct HomeView: View {
             errorMessage = nil
         } catch {
             if TaskCancellation.isCancellation(error) { return }
-            // Transport retry is handled inside HoneyBaseAPIClient; surface remaining failures.
-            errorMessage = error.localizedDescription
+            if !env.connection.state.isConfirmedOffline { errorMessage = error.localizedDescription }
         }
     }
 
@@ -275,7 +293,7 @@ struct HomeView: View {
         do {
             if env.connection.state.baseURL == nil {
                 await env.connection.probeNow(reason: "home-shuffle")
-                if Task.isCancelled { return }
+                if Task.isCancelled || env.connection.state.baseURL == nil { return }
             }
             let next = try await env.api.randomAlbums(limit: 20)
             if Task.isCancelled { return }
@@ -285,7 +303,7 @@ struct HomeView: View {
             shuffleTick += 1
         } catch {
             if TaskCancellation.isCancellation(error) { return }
-            errorMessage = error.localizedDescription
+            if !env.connection.state.isConfirmedOffline { errorMessage = error.localizedDescription }
         }
     }
 }

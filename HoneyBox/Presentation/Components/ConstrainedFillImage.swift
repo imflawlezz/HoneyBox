@@ -28,6 +28,7 @@ struct ConstrainedFillImage: View {
 struct MediaThumbCell: View {
     let url: URL?
     var isVideo: Bool = false
+    var duration: Double?
     var tile: CGFloat
 
     var body: some View {
@@ -36,16 +37,24 @@ struct MediaThumbCell: View {
                 .frame(width: tile, height: tile)
 
             if isVideo {
-                Image(systemName: "play.circle.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.title3)
-                    .foregroundStyle(.white)
-                    .padding(6)
+                HStack(spacing: 4) {
+                    Image(systemName: "play.fill").font(.caption2)
+                    if let duration, duration.isFinite, duration > 0 {
+                        Text(Duration.seconds(duration.rounded(.up)).formatted(.time(pattern: .minuteSecond)))
+                            .font(.caption2.weight(.semibold))
+                            .monospacedDigit()
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.58), in: Capsule())
+                .padding(7)
             }
         }
         .frame(width: tile, height: tile)
-        .clipped()
-        .contentShape(Rectangle())
+        .clipShape(.rect(cornerRadius: 13))
+        .contentShape(.rect(cornerRadius: 13))
     }
 }
 
@@ -57,6 +66,7 @@ struct AlbumCoverTile: View {
     var cardWidth: CGFloat
     var cornerRadius: CGFloat = 20
     var showOverlayText: Bool = true
+    var isFavorite: Bool = false
 
     private var cardHeight: CGFloat { cardWidth * 4 / 3 }
 
@@ -96,6 +106,16 @@ struct AlbumCoverTile: View {
             }
             .frame(width: cardWidth, height: cardHeight)
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                if isFavorite {
+                    Image(systemName: "heart.fill")
+                        .font(.headline)
+                        .foregroundStyle(.red)
+                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                        .padding(11)
+                        .accessibilityLabel("Favorite")
+                }
+            }
             .contentShape(Rectangle())
 
             if !showOverlayText {

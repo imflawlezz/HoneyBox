@@ -3,8 +3,7 @@ import SwiftUI
 enum FeedDestination: Hashable {
     case author(Int)
     case album(Int)
-    case character(Int)
-    case work(Int)
+    case tag(FeedTag.Destination)
 }
 
 struct FeedView: View {
@@ -92,16 +91,20 @@ struct FeedView: View {
             switch target {
             case .author(let id): AuthorDetailView(env: env, authorId: id)
             case .album(let id): AlbumDetailView(env: env, albumId: id)
-            case .character(let id): CharacterDetailView(env: env, characterId: id)
-            case .work(let id): WorkDetailView(env: env, workId: id)
+            case .tag(let tag): tag.view(in: env)
             }
         }
         .refreshable { await refresh() }
-        .task {
+        .task(id: env.connection.state.isConfirmedOffline) {
+            guard !env.connection.state.isConfirmedOffline else { return }
             if items.isEmpty { await refresh() }
+            else if errorMessage != nil, refillIndex != nil { await loadMore() }
         }
         .overlay {
-            if isLoading && items.isEmpty {
+            if items.isEmpty && env.connection.state.isConfirmedOffline {
+                EmptyStateView(title: "You’re offline", message: "The feed will reload when you reconnect.", systemImage: "wifi.slash")
+                    .foregroundStyle(.white)
+            } else if isLoading && items.isEmpty {
                 ProgressView().tint(.white)
             } else if items.isEmpty, errorMessage != nil {
                 EmptyStateView(
@@ -123,7 +126,14 @@ struct FeedView: View {
     }
 
     private func loadMore(reset: Bool = false) async {
-        guard !isLoading else { return }
+        if reset {
+            while isLoading {
+                try? await Task.sleep(for: .milliseconds(40))
+                if Task.isCancelled { return }
+            }
+        } else if isLoading {
+            return
+        }
         guard hasMore || reset else { return }
         isLoading = true
         defer { isLoading = false }
@@ -162,7 +172,8 @@ struct FeedView: View {
 
     private func toggleFavorite(albumID: Int) async {
         do {
-            let result = try await env.api.toggleAlbumFavorite(id: albumID)
+            guard let album = items.first(where: { $0.id == albumID }) else { return }
+            let result = try await env.api.toggleAlbumFavorite(id: albumID, isFavorite: album.isFavorite.map { !$0 })
             if let idx = items.firstIndex(where: { $0.id == albumID }) {
                 items[idx].isFavorite = result.isFavorite
             }

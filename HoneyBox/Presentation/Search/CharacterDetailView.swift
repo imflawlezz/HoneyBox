@@ -3,123 +3,50 @@ import SwiftUI
 struct CharacterDetailView: View {
     @ObservedObject var env: AppEnvironment
     let characterId: Int
-    @State private var detail: CharacterDetail?
-    @State private var errorMessage: String?
-    @State private var sortOption: AlbumSortOption = .newest
-    @State private var filterOption: AlbumFilterOption = .all
-
-    private var displayedAlbums: [AlbumCard] {
-        LibraryBrowsing.sortedAlbums(
-            detail?.albums ?? [],
-            sort: sortOption,
-            filter: filterOption
-        )
-    }
 
     var body: some View {
-        GeometryReader { geo in
-            let tile = GalleryGridMetrics.albumTileWidth(containerWidth: geo.size.width)
-            let columns = Array(
-                repeating: GridItem(.fixed(tile), spacing: GalleryGridMetrics.albumSpacing),
-                count: 2
-            )
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let detail {
-                        Text(detail.name)
-                            .font(.largeTitle.weight(.bold))
-                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-
-                        if let work = detail.work {
-                            NavigationLink {
-                                WorkDetailView(env: env, workId: work.id)
-                            } label: {
-                                Label(work.name, systemImage: "books.vertical")
-                                    .font(.subheadline)
+        CatalogDetailPage(env: env, fetch: { try await env.api.character(id: characterId) }) { character, width in
+            let url = env.api.absoluteURL(for: character.albums?.artworkPaths.first)
+            let portraitWidth = min(158, width * 0.29)
+            HStack(spacing: 16) {
+                CharacterPortrait(id: character.id, name: character.name, url: url, size: portraitWidth, poster: true)
+                    .shadow(color: .black.opacity(0.3), radius: 9, y: 5)
+                VStack(alignment: .leading, spacing: 12) {
+                    CatalogTitle(name: character.name, aliases: character.altNames)
+                    if let work = character.work {
+                        NavigationLink {
+                            WorkDetailView(env: env, workId: work.id)
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "books.vertical.fill")
+                                Text(work.name).lineLimit(2).multilineTextAlignment(.leading)
+                                Image(systemName: "chevron.forward").font(.caption2.bold())
                             }
-                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .honeyGlass(.interactive)
+                            .environment(\.colorScheme, .dark)
                         }
-
-                        if !(detail.albums ?? []).isEmpty {
-                            Label("Albums", systemImage: "rectangle.stack.fill")
-                                .font(.headline)
-                                .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-
-                            LazyVGrid(columns: columns, spacing: GalleryGridMetrics.albumSpacing) {
-                                ForEach(displayedAlbums) { album in
-                                    NavigationLink {
-                                        AlbumDetailView(env: env, albumId: album.id)
-                                    } label: {
-                                        AlbumCoverTile(
-                                            coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
-                                            title: album.title,
-                                            subtitle: album.author?.name,
-                                            cardWidth: tile,
-                                            cornerRadius: GalleryGridMetrics.albumCorner,
-                                            showOverlayText: true
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-                            .padding(.bottom, 24)
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                LinearGradient(colors: [.purple, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .overlay {
+                        if let url {
+                            RemoteImageView(url: url, maxPointSize: 160, showsPlaceholder: false)
+                                .blur(radius: 28)
                         }
                     }
-                }
-                .padding(.top, 8)
+                    .overlay(.black.opacity(0.48))
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { albumBrowsingToolbar }
-        .task { await load() }
-        .alert("Error", isPresented: Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var albumBrowsingToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Menu {
-                Picker("Filter", selection: $filterOption) {
-                    ForEach(AlbumFilterOption.allCases) { option in
-                        Label(option.title, systemImage: option.systemImage)
-                            .tag(option)
-                    }
-                }
-            } label: {
-                Image(systemName: "line.3.horizontal.decrease.circle")
-            }
-            .accessibilityLabel("Filter")
-
-            Menu {
-                Picker("Sort", selection: $sortOption) {
-                    ForEach(AlbumSortOption.allCases) { option in
-                        Label(option.title, systemImage: option.systemImage)
-                            .tag(option)
-                    }
-                }
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-            }
-            .accessibilityLabel("Sort")
-        }
-    }
-
-    private func load() async {
-        do {
-            detail = try await env.api.character(id: characterId)
-        } catch {
-            if TaskCancellation.isCancellation(error) { return }
-            errorMessage = error.localizedDescription
+            .clipShape(.rect(cornerRadius: 26))
+            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
         }
     }
 }

@@ -3,127 +3,66 @@ import SwiftUI
 struct WorkDetailView: View {
     @ObservedObject var env: AppEnvironment
     let workId: Int
-    @State private var detail: WorkDetail?
-    @State private var errorMessage: String?
-    @State private var sortOption: AlbumSortOption = .newest
-    @State private var filterOption: AlbumFilterOption = .all
-
-    private var displayedAlbums: [AlbumCard] {
-        LibraryBrowsing.sortedAlbums(
-            detail?.albums ?? [],
-            sort: sortOption,
-            filter: filterOption
-        )
-    }
 
     var body: some View {
-        GeometryReader { geo in
-            let tile = GalleryGridMetrics.albumTileWidth(containerWidth: geo.size.width)
-            let columns = Array(
-                repeating: GridItem(.fixed(tile), spacing: GalleryGridMetrics.albumSpacing),
-                count: 2
-            )
+        CatalogDetailPage(env: env, fetch: { try await env.api.work(id: workId) }) { work, width in
+            let albums = work.albums ?? []
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Work", systemImage: "books.vertical.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .honeyGlass()
+                        .environment(\.colorScheme, .dark)
+                    Spacer(minLength: 50)
+                    CatalogTitle(name: work.name, aliases: work.altNames)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, minHeight: min(290, width * 0.55), alignment: .leading)
+                .background {
+                    CoverCollage(seed: work.id, covers: albums.artworkPaths.compactMap { env.api.absoluteURL(for: $0) })
+                        .overlay {
+                            LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+                        }
+                }
+                .clipShape(.rect(cornerRadius: 26))
+                .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let detail {
-                        Text(detail.name)
-                            .font(.largeTitle.weight(.bold))
-                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-
-                        if let characters = detail.characters, !characters.isEmpty {
-                            Label("Characters", systemImage: "person.fill")
-                                .font(.headline)
-                                .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+                if let characters = work.characters, !characters.isEmpty {
+                    let artwork = SearchArtwork(albums: albums)
+                    Text("Characters")
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 16)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(characters) { character in
                                 NavigationLink {
                                     CharacterDetailView(env: env, characterId: character.id)
                                 } label: {
-                                    Label(character.name, systemImage: "person")
-                                }
-                                .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-                            }
-                        }
-
-                        if !(detail.albums ?? []).isEmpty {
-                            Label("Albums", systemImage: "rectangle.stack.fill")
-                                .font(.headline)
-                                .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-
-                            LazyVGrid(columns: columns, spacing: GalleryGridMetrics.albumSpacing) {
-                                ForEach(displayedAlbums) { album in
-                                    NavigationLink {
-                                        AlbumDetailView(env: env, albumId: album.id)
-                                    } label: {
-                                        AlbumCoverTile(
-                                            coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
-                                            title: album.title,
-                                            subtitle: album.author?.name,
-                                            cardWidth: tile,
-                                            cornerRadius: GalleryGridMetrics.albumCorner,
-                                            showOverlayText: true
+                                    VStack(spacing: 7) {
+                                        CharacterPortrait(
+                                            id: character.id, name: character.name,
+                                            url: env.api.absoluteURL(for: artwork.characters[character.id]),
+                                            size: 66
                                         )
+                                        Text(character.name)
+                                            .font(.caption.weight(.medium))
+                                            .multilineTextAlignment(.center)
+                                            .lineLimit(2)
                                     }
-                                    .buttonStyle(.plain)
+                                    .frame(width: 82)
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-                            .padding(.bottom, 24)
                         }
+                        .padding(.horizontal, 12)
                     }
+                    .padding(.top, -8)
                 }
-                .padding(.top, 8)
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { albumBrowsingToolbar }
-        .task { await load() }
-        .alert("Error", isPresented: Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var albumBrowsingToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Menu {
-                Picker("Filter", selection: $filterOption) {
-                    ForEach(AlbumFilterOption.allCases) { option in
-                        Label(option.title, systemImage: option.systemImage)
-                            .tag(option)
-                    }
-                }
-            } label: {
-                Image(systemName: "line.3.horizontal.decrease.circle")
-            }
-            .accessibilityLabel("Filter")
-
-            Menu {
-                Picker("Sort", selection: $sortOption) {
-                    ForEach(AlbumSortOption.allCases) { option in
-                        Label(option.title, systemImage: option.systemImage)
-                            .tag(option)
-                    }
-                }
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-            }
-            .accessibilityLabel("Sort")
-        }
-    }
-
-    private func load() async {
-        do {
-            detail = try await env.api.work(id: workId)
-        } catch {
-            if TaskCancellation.isCancellation(error) { return }
-            errorMessage = error.localizedDescription
         }
     }
 }

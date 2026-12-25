@@ -1,29 +1,5 @@
 import SwiftUI
 
-struct FeedTag: Identifiable, Equatable {
-    let title: String
-    let destination: FeedDestination
-    var id: FeedDestination { destination }
-
-    static func tags(for characters: [CharacterSummary]) -> [FeedTag] {
-        var result: [FeedTag] = []
-        var seen = Set<String>()
-        func append(_ name: String, destination: FeedDestination) {
-            let text = name.drop(while: { $0 == "#" || $0.isWhitespace })
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, seen.insert(text).inserted else { return }
-            result.append(FeedTag(title: "#" + text, destination: destination))
-        }
-        for character in characters {
-            append(character.name, destination: .character(character.id))
-            if let work = character.work {
-                append(work.name, destination: .work(work.id))
-            }
-        }
-        return result
-    }
-}
-
 struct FeedAlbumPage: View {
     @ObservedObject var env: AppEnvironment
     let album: AlbumDetail
@@ -155,7 +131,7 @@ struct FeedAlbumPage: View {
                 HStack(spacing: 6) {
                     ForEach(tags) { tag in
                         Button {
-                            onNavigate(tag.destination)
+                            onNavigate(.tag(tag.destination))
                         } label: {
                             Text(tag.title)
                                 .font(.caption.weight(.semibold))
@@ -188,7 +164,7 @@ struct FeedAlbumPage: View {
                 .frame(width: 22, height: 22)
                 .clipShape(Circle())
 
-                Text(album.author?.name ?? "Author")
+                Text(album.author?.name ?? "Artist")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)

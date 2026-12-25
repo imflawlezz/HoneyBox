@@ -64,6 +64,7 @@ enum HomeAlbumSection: String {
                 let ref = AuthorRef(id: author.id, slug: author.slug, name: author.name, avatarUrl: author.avatarUrl)
                 for var album in author.albums {
                     if self == .favorites && album.isFavorite != true { continue }
+                    if self == .lastWatched && (album.lastViewedAt ?? "").isEmpty { continue }
                     guard seen.insert(album.id).inserted else { continue }
                     if album.author == nil { album.author = ref }
                     rest.append(album)
@@ -74,8 +75,10 @@ enum HomeAlbumSection: String {
             }
         }
         return rest.sorted {
-            if $0.releaseDate == $1.releaseDate { return $0.id > $1.id }
-            return ($0.releaseDate ?? "") > ($1.releaseDate ?? "")
+            let lhs = self == .lastWatched ? $0.lastViewedAt : $0.releaseDate
+            let rhs = self == .lastWatched ? $1.lastViewedAt : $1.releaseDate
+            if lhs == rhs { return $0.id > $1.id }
+            return (lhs ?? "") > (rhs ?? "")
         }
     }
 }
@@ -87,50 +90,163 @@ struct HomeAlbumsView: View {
 
     @State private var albums: [AlbumCard]?
     @State private var isLoading = false
-    @State private var hasLoaded = false
+    @State private var loadedAll = false
     @State private var errorMessage: String?
+    @State private var listMode = false
+    @State private var headerVisible = true
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var items: [AlbumCard] { albums ?? preview }
 
     var body: some View {
         GeometryReader { geo in
-            let count = max(2, Int(geo.size.width / 180))
-            let width = GalleryGridMetrics.albumTileWidth(containerWidth: geo.size.width, columns: count)
-            let spacing = GalleryGridMetrics.albumSpacing
-            let columns = Array(repeating: GridItem(.fixed(width), spacing: spacing), count: count)
             ScrollView {
-                LazyVGrid(columns: columns, spacing: spacing) {
-                    ForEach(albums ?? preview) { album in
-                        HomeAlbumLink(env: env, album: album, width: width)
+                VStack(spacing: 16) {
+                    if !items.isEmpty {
+                        collectionHeader(width: geo.size.width)
+                            .onScrollVisibilityChange { headerVisible = $0 }
+                        if let errorMessage { retryRow(errorMessage) }
+                        if listMode {
+                            albumList
+                        } else {
+                            AlbumGrid(env: env, albums: items, width: geo.size.width)
+                        }
                     }
                 }
-                .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
-                .padding(.vertical, 12)
-                if isLoading {
-                    ProgressView().padding()
-                }
-                if let errorMessage {
-                    Text(errorMessage).font(.footnote).foregroundStyle(.secondary)
-                    Button("Try Again") { Task { await load() } }
-                }
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle(section.rawValue)
+        .navigationTitle(headerVisible && !items.isEmpty ? "" : section.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ConnectionToolbar(connection: env.connection)
+            if !items.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        listMode.toggle()
+                    } label: {
+                        Image(systemName: listMode ? "square.grid.2x2" : "list.bullet")
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .accessibilityLabel(listMode ? "Show grid" : "Show list")
+                }
+            }
+        }
         .overlay {
-            if hasLoaded && albums?.isEmpty == true && !isLoading && errorMessage == nil {
-                if section == .favorites {
+            if items.isEmpty {
+                if isLoading {
+                    ProgressView()
+                } else if env.connection.state.isConfirmedOffline {
+                    EmptyStateView(title: "Collection unavailable", message: "Your albums will appear when the server reconnects.")
+                } else if let errorMessage {
+                    retryRow(errorMessage)
+                } else if section == .favorites {
                     EmptyStateView(title: "No Favorites", message: "Tap the heart on an album to save it here.", systemImage: "heart")
                 } else if section == .lastWatched {
-                    EmptyStateView(title: "No Last Watched", message: "Albums you open will appear here.", systemImage: "clock")
+                    EmptyStateView(title: "No history yet", message: "Albums you open will appear here.", systemImage: section.symbol)
                 } else {
                     EmptyStateView(title: "No Albums", message: "New albums will appear here.")
                 }
             }
         }
-        .task { if !hasLoaded { await load() } }
-        .refreshable { await load() }
+        .task(id: env.connection.state.isConfirmedOffline) {
+            guard !env.connection.state.isConfirmedOffline else { return }
+            await load()
+        }
+        .refreshable { await load(refresh: true) }
     }
 
-    private func load() async {
+    private func collectionHeader(width: CGFloat) -> some View {
+        let covers = Array(items.artworkPaths.prefix(3))
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Image(systemName: section.symbol)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(section.color)
+                    .frame(width: 42, height: 42)
+                    .background(.background.opacity(0.7), in: Circle())
+                    .padding(.bottom, 8)
+                Text(section.rawValue)
+                    .font(.system(.title, design: .rounded, weight: .bold))
+                    .minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) {
+                    Text(items.count == 1 ? "1 album" : "\(items.count.formatted()) albums")
+                    if isLoading { ProgressView().controlSize(.mini) }
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize && !covers.isEmpty {
+                let size = min(90, width * 0.19)
+                AlbumCoverStack(env: env, covers: covers, size: size)
+            }
+        }
+        .padding(20)
+        .background {
+            LinearGradient(
+                colors: [section.color.opacity(0.1), section.color.opacity(0.29)],
+                startPoint: .bottomLeading, endPoint: .topTrailing
+            )
+        }
+        .clipShape(.rect(cornerRadius: 26))
+        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+    }
+
+    private var albumList: some View {
+        LazyVStack(spacing: 9) {
+            ForEach(items) { album in
+                NavigationLink {
+                    AlbumDetailView(env: env, albumId: album.id)
+                } label: {
+                    HStack(spacing: 12) {
+                        ConstrainedFillImage(url: env.api.absoluteURL(for: album.coverThumbUrl), pointSize: 84, cornerRadius: 12)
+                            .frame(width: 66, height: 84)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(album.title)
+                                .font(.system(.headline, design: .rounded, weight: .semibold))
+                                .lineLimit(2)
+                            if let name = album.author?.name {
+                                Text(name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            let date = section == .lastWatched ? album.lastViewedAt : album.releaseDate
+                            if let formatted = HoneyDateFormatting.displayDate(fromISODate: date), date != album.title {
+                                Label(formatted, systemImage: section == .lastWatched ? "clock" : "calendar")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        if album.isFavorite == true {
+                            Image(systemName: "heart.fill").foregroundStyle(.red).accessibilityLabel("Favorite")
+                        }
+                        Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }
+                    .padding(10)
+                    .padding(.trailing, 4)
+                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                    .contentShape(.rect(cornerRadius: 20))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+    }
+
+    private func retryRow(_ message: String) -> some View {
+        VStack(spacing: 10) {
+            Text(message).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("Try Again") { Task { await load(refresh: true) } }
+                .buttonStyle(.glass)
+        }
+        .padding()
+    }
+
+    private func load(refresh: Bool = false) async {
         guard !isLoading else { return }
         isLoading = true
         errorMessage = nil
@@ -146,38 +262,55 @@ struct HomeAlbumsView: View {
             if section == .random, first.isEmpty {
                 first = try await env.api.randomAlbums(limit: 100)
             }
-            albums = first
-            if section == .latest || section == .favorites, first.count < section.total(in: home) {
+            try Task.checkCancellation()
+            let needsMore = section == .lastWatched
+                ? first.count == 100 && home.stats.albums > first.count
+                : first.count < section.total(in: home)
+            if needsMore {
+                // Returning from an album usually only changes the first page.
+                // Reuse the tail instead of requesting every artist again.
+                if !refresh, loadedAll, let previous = albums,
+                   section == .lastWatched || (previous.count == section.total(in: home)
+                    && previous.prefix(first.count).map(\.id) == first.map(\.id)) {
+                    let shown = Set(first.map(\.id))
+                    albums = first + previous.filter { !shown.contains($0.id) }
+                    return
+                }
+                if albums == nil { albums = first }
                 let authors = home.authors.count < home.stats.authors ? try await env.api.authors() : home.authors
                 let rest = try await section.remainingAlbums(after: first, authors: authors) { [api = env.api] id in
                     try await api.author(id: id)
                 }
+                try Task.checkCancellation()
                 albums = first + rest
+            } else {
+                albums = first
             }
-            hasLoaded = true
+            loadedAll = true
         } catch {
             if !TaskCancellation.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 }
 
-struct HomeAlbumLink: View {
+struct AlbumCoverStack: View {
     let env: AppEnvironment
-    let album: AlbumCard
-    let width: CGFloat
+    let covers: [String]
+    let size: CGFloat
 
     var body: some View {
-        NavigationLink {
-            AlbumDetailView(env: env, albumId: album.id)
-        } label: {
-            AlbumCoverTile(
-                coverURL: env.api.absoluteURL(for: album.coverThumbUrl),
-                title: album.title,
-                subtitle: album.author?.name,
-                cardWidth: width,
-                cornerRadius: GalleryGridMetrics.albumCorner
-            )
+        ZStack {
+            ForEach(Array(covers.enumerated().reversed()), id: \.offset) { index, path in
+                let step = Double(index) - Double(covers.count - 1) / 2
+                ConstrainedFillImage(url: env.api.absoluteURL(for: path), pointSize: size * 4 / 3, cornerRadius: 11)
+                    .frame(width: size, height: size * 4 / 3)
+                    .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.5)) }
+                    .shadow(color: .black.opacity(0.23), radius: 5, y: 3)
+                    .rotationEffect(.degrees(13 * step))
+                    .offset(x: CGFloat(step) * size * 0.29, y: step == 0 ? -3 : 2)
+            }
         }
-        .buttonStyle(.plain)
+        .frame(width: size * 1.65)
+        .accessibilityHidden(true)
     }
 }

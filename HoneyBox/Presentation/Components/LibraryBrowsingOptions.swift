@@ -19,9 +19,9 @@ enum AlbumSortOption: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .newest: return "calendar"
-        case .oldest: return "calendar.badge.clock"
-        case .title: return "textformat"
+        case .newest: return "arrow.down"
+        case .oldest: return "arrow.up"
+        case .title: return "text.alignleft"
         case .mostViewed: return "eye"
         }
     }
@@ -42,9 +42,13 @@ enum AlbumFilterOption: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .all: return "rectangle.stack"
-        case .favorites: return "heart"
+        case .all: return "square.grid.2x2"
+        case .favorites: return "heart.fill"
         }
+    }
+
+    var filterIcon: String {
+        self == .favorites ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease"
     }
 }
 
@@ -65,9 +69,9 @@ enum AuthorSortOption: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .name: return "textformat"
+        case .name: return "person"
         case .albums: return "rectangle.stack"
-        case .media: return "photo"
+        case .media: return "photo.stack"
         }
     }
 }
