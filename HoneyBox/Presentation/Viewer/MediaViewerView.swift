@@ -45,8 +45,11 @@ struct MediaViewerView: View {
                         .tag(i)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .automatic))
-            .ignoresSafeArea()
+            .tabViewStyle(.page(indexDisplayMode: chromeVisible ? .automatic : .never))
+            .ignoresSafeArea(.container, edges: chromeVisible ? [] : .all)
+            .simultaneousGesture(
+                TapGesture().onEnded { chromeVisible.toggle() }
+            )
 
             if chromeVisible {
                 VStack {
@@ -116,9 +119,6 @@ struct MediaViewerView: View {
         .sheet(isPresented: $showShare) {
             ActivityView(items: shareItems)
         }
-        .simultaneousGesture(
-            TapGesture().onEnded { chromeVisible.toggle() }
-        )
     }
 
     @ViewBuilder
