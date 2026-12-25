@@ -20,6 +20,41 @@ final class FeedTests: XCTestCase {
     }
 
     @MainActor
+    func testVerticalPagerInstallsPullToRefresh() {
+        let pager = FeedPagingScrollView(
+            axis: .vertical,
+            pageCount: 3,
+            currentIndex: .constant(0),
+            onRefresh: {}
+        ) { _ in Color.clear }
+        let coordinator = pager.makeCoordinator()
+        let container = PagingContainerViewController()
+        container.loadViewIfNeeded()
+        coordinator.container = container
+        coordinator.parent = pager
+        coordinator.installRefreshControlIfNeeded()
+        coordinator.relayout(pageSize: CGSize(width: 402, height: 874))
+        XCTAssertNil(container.scrollView.refreshControl)
+        XCTAssertTrue(container.scrollView.alwaysBounceVertical)
+        XCTAssertFalse(container.refreshIndicator.isHidden)
+
+        let horizontal = FeedPagingScrollView(
+            axis: .horizontal,
+            pageCount: 3,
+            currentIndex: .constant(0),
+            onRefresh: {}
+        ) { _ in Color.clear }
+        let horizontalCoordinator = horizontal.makeCoordinator()
+        let horizontalContainer = PagingContainerViewController()
+        horizontalContainer.loadViewIfNeeded()
+        horizontalCoordinator.container = horizontalContainer
+        horizontalCoordinator.parent = horizontal
+        horizontalCoordinator.installRefreshControlIfNeeded()
+        XCTAssertNil(horizontalContainer.scrollView.refreshControl)
+        XCTAssertTrue(horizontalContainer.refreshIndicator.isHidden)
+    }
+
+    @MainActor
     func testResizingKeepsCurrentAlbumAlignedWithViewport() {
         let pager = FeedPagingScrollView(axis: .vertical, pageCount: 4, currentIndex: .constant(2)) { _ in
             Color.clear

@@ -57,7 +57,9 @@ struct FeedView: View {
                         guard items.indices.contains(index) else { return }
                         let albumID = items[index].id
                         Task { await env.recordAlbumViewOnce(albumId: albumID) }
-                    }
+                    },
+                    onRefresh: { await refresh() },
+                    refreshTopInset: safeInsets.top
                 ) { index in
                     let album = items[index]
                     FeedAlbumPage(

@@ -9,6 +9,8 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
     var generation: Int = 0
     var preloadAdjacent = true
     var onIndexChange: (Int) -> Void = { _ in }
+    var onRefresh: (() async -> Void)? = nil
+    var refreshTopInset: CGFloat = 0
     @ViewBuilder var page: (Int) -> Page
 
     func makeCoordinator() -> Coordinator {
@@ -21,6 +23,7 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
         container.scrollView.scrollsToTop = axis == .vertical
         container.scrollView.delegate = context.coordinator
         context.coordinator.container = container
+        context.coordinator.installRefreshControlIfNeeded()
         container.scrollView.onBoundsChange = { [weak coordinator = context.coordinator] size in
             coordinator?.relayout(pageSize: size)
         }
@@ -33,6 +36,7 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
             coordinator.removeAllHosts()
         }
         coordinator.parent = self
+        coordinator.installRefreshControlIfNeeded()
         coordinator.relayout(pageSize: container.scrollView.bounds.size)
     }
 
@@ -42,6 +46,16 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
         private(set) var hosts: [Int: UIHostingController<Page>] = [:]
         private var lastPageSize: CGSize = .zero
         private var lastSyncedIndex: Int?
+        private var refreshTask: Task<Void, Never>?
+        private var isRefreshing = false
+        private var armedForRefresh = false
+        private let pullHaptic = UIImpactFeedbackGenerator(style: .light)
+        private let thresholdHaptic = UIImpactFeedbackGenerator(style: .medium)
+        private var lastHapticStep = 0
+        private var didFireThresholdHaptic = false
+        private let refreshThreshold: CGFloat = 78
+        private let refreshHoldInset: CGFloat = 64
+        private let hapticStepDistance: CGFloat = 3.5
 
         init(parent: FeedPagingScrollView) {
             self.parent = parent
@@ -62,13 +76,16 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
             let sizeChanged = pageSize != lastPageSize
             lastPageSize = pageSize
 
-            scroll.isScrollEnabled = parent.pageCount > 1
+            scroll.isScrollEnabled = parent.pageCount > 1 || parent.onRefresh != nil
+            scroll.alwaysBounceVertical = parent.axis == .vertical && parent.onRefresh != nil
             let lastOrigin = origin(for: count - 1, size: pageSize)
             let contentSize = CGSize(width: lastOrigin.x + pageSize.width, height: lastOrigin.y + pageSize.height)
             if scroll.contentSize != contentSize {
                 scroll.contentSize = contentSize
             }
-            if sizeChanged || index != lastSyncedIndex {
+            if isRefreshing {
+                lastSyncedIndex = index
+            } else if sizeChanged || index != lastSyncedIndex {
                 lastSyncedIndex = index
                 scroll.setContentOffset(origin(for: index, size: pageSize), animated: false)
             }
@@ -97,6 +114,111 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
                     hosts[pageIndex] = host
                 }
             }
+            scroll.bringSubviewToFront(container.refreshIndicator)
+        }
+
+        func installRefreshControlIfNeeded() {
+            guard let scroll = container?.scrollView else { return }
+            guard parent.axis == .vertical, parent.onRefresh != nil else {
+                scroll.refreshControl = nil
+                container?.refreshIndicator.isHidden = true
+                return
+            }
+            scroll.refreshControl = nil
+            container?.refreshIndicator.isHidden = false
+            updateRefreshChrome(from: scroll)
+        }
+
+        private func beginRefreshIfNeeded(from scrollView: UIScrollView) -> Bool {
+            guard !isRefreshing, armedForRefresh, parent.axis == .vertical, parent.onRefresh != nil else {
+                armedForRefresh = false
+                return false
+            }
+            armedForRefresh = false
+            guard parent.currentIndex == 0 else { return false }
+            beginRefresh(from: scrollView)
+            return true
+        }
+
+        private func beginRefresh(from scrollView: UIScrollView) {
+            isRefreshing = true
+            thresholdHaptic.impactOccurred()
+            // Paging snaps overscroll back to 0 on release; hold the inset until reload finishes.
+            scrollView.isPagingEnabled = false
+            scrollView.contentInset.top = refreshHoldInset
+            scrollView.setContentOffset(CGPoint(x: 0, y: -refreshHoldInset), animated: true)
+            updateRefreshChrome(from: scrollView)
+            refreshTask?.cancel()
+            refreshTask = Task { @MainActor in
+                await parent.onRefresh?()
+                finishRefresh()
+            }
+        }
+
+        private func finishRefresh() {
+            guard let scroll = container?.scrollView else {
+                isRefreshing = false
+                return
+            }
+            isRefreshing = false
+            scroll.contentInset.top = 0
+            if parent.currentIndex == 0 {
+                scroll.setContentOffset(.zero, animated: true)
+            }
+            scroll.isPagingEnabled = true
+            updateRefreshChrome(from: scroll)
+        }
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            pullHaptic.prepare()
+            thresholdHaptic.prepare()
+            lastHapticStep = 0
+            didFireThresholdHaptic = false
+            armedForRefresh = false
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            updateRefreshChrome(from: scrollView)
+        }
+
+        private func pullDistance(from scrollView: UIScrollView) -> CGFloat {
+            max(0, -scrollView.contentOffset.y)
+        }
+
+        private func updateRefreshChrome(from scrollView: UIScrollView) {
+            guard parent.axis == .vertical, parent.onRefresh != nil,
+                  let indicator = container?.refreshIndicator else { return }
+
+            let refreshing = isRefreshing
+            let pull = pullDistance(from: scrollView)
+            let progress = refreshing ? 1 : min(1, pull / refreshThreshold)
+            let topInset = parent.refreshTopInset > 0
+                ? parent.refreshTopInset
+                : (scrollView.window?.safeAreaInsets.top ?? 0)
+            let side = FeedRefreshIndicatorView.side
+            indicator.update(progress: progress, refreshing: refreshing)
+            indicator.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            indicator.center = CGPoint(
+                x: scrollView.bounds.midX,
+                y: scrollView.contentOffset.y + topInset + 13 + side / 2
+            )
+
+            guard scrollView.isDragging, !refreshing else { return }
+            let step = Int((pull / hapticStepDistance).rounded(.down))
+            if step > lastHapticStep, pull > 8 {
+                let intensity = min(1, 0.22 + 0.78 * min(1.2, pull / refreshThreshold))
+                pullHaptic.impactOccurred(intensity: intensity)
+                lastHapticStep = step
+            }
+            if pull >= refreshThreshold {
+                armedForRefresh = parent.currentIndex == 0
+                if !didFireThresholdHaptic {
+                    thresholdHaptic.impactOccurred()
+                    didFireThresholdHaptic = true
+                }
+            } else {
+                armedForRefresh = false
+            }
         }
 
         func removeAllHosts() {
@@ -114,6 +236,7 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
         }
 
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+            if beginRefreshIfNeeded(from: scrollView) { return }
             if !decelerate { commitPage(from: scrollView) }
         }
 
@@ -146,6 +269,7 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
 
 final class PagingContainerViewController: UIViewController {
     let scrollView = BoundsPagingScrollView()
+    let refreshIndicator = FeedRefreshIndicatorView()
 
     override func loadView() {
         scrollView.isPagingEnabled = true
@@ -154,7 +278,85 @@ final class PagingContainerViewController: UIViewController {
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.backgroundColor = .black
+        refreshIndicator.isUserInteractionEnabled = false
+        refreshIndicator.isHidden = true
+        scrollView.addSubview(refreshIndicator)
         view = scrollView
+    }
+}
+
+final class FeedRefreshIndicatorView: UIView {
+    static let side: CGFloat = 44
+
+    private let glassView: UIVisualEffectView
+    private let track = CAShapeLayer()
+    private let ring = CAShapeLayer()
+    private let spinner = UIActivityIndicatorView(style: .medium)
+
+    override init(frame: CGRect) {
+        let glass = UIGlassEffect(style: .regular)
+        glass.tintColor = UIColor.black.withAlphaComponent(0.28)
+        glassView = UIVisualEffectView(effect: glass)
+        super.init(frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side))
+        isAccessibilityElement = true
+        accessibilityLabel = "Refresh feed"
+        glassView.cornerConfiguration = .capsule()
+        glassView.isUserInteractionEnabled = false
+        addSubview(glassView)
+        track.fillColor = UIColor.clear.cgColor
+        track.lineWidth = 2.5
+        ring.fillColor = UIColor.clear.cgColor
+        ring.lineWidth = 2.5
+        ring.lineCap = .round
+        ring.strokeEnd = 0
+        glassView.contentView.layer.addSublayer(track)
+        glassView.contentView.layer.addSublayer(ring)
+        spinner.hidesWhenStopped = true
+        glassView.contentView.addSubview(spinner)
+        applyAccent()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        applyAccent()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        glassView.frame = bounds
+        let ringBounds = glassView.contentView.bounds.insetBy(dx: 11, dy: 11)
+        let path = UIBezierPath(ovalIn: ringBounds).cgPath
+        track.frame = glassView.contentView.bounds
+        ring.frame = glassView.contentView.bounds
+        track.path = path
+        ring.path = path
+        ring.transform = CATransform3DMakeRotation(-.pi / 2, 0, 0, 1)
+        spinner.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    func update(progress: CGFloat, refreshing: Bool) {
+        alpha = refreshing ? 1 : min(1, progress / 0.12)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ring.strokeEnd = refreshing ? 0 : progress
+        CATransaction.commit()
+        track.isHidden = refreshing
+        ring.isHidden = refreshing
+        if refreshing {
+            spinner.startAnimating()
+        } else {
+            spinner.stopAnimating()
+        }
+        accessibilityValue = refreshing ? "Refreshing" : "\(Int(progress * 100)) percent"
+    }
+
+    private func applyAccent() {
+        let accent = UIColor(named: "AccentColor") ?? tintColor ?? .tintColor
+        track.strokeColor = accent.withAlphaComponent(0.22).cgColor
+        ring.strokeColor = accent.cgColor
+        spinner.color = accent
     }
 }
 
