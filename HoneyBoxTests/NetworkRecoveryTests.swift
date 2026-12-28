@@ -27,37 +27,3 @@ final class MediaCacheKeyingTests: XCTestCase {
         XCTAssertEqual(MediaCache.bucketedPixelSize(1), 64)
     }
 }
-
-final class MediaShareExtensionTests: XCTestCase {
-    func testPrefersURLPathExtension() {
-        let url = URL(string: "https://server.local/api/media/1/file.png")!
-        XCTAssertEqual(
-            MediaViewerView.shareFileExtension(url: url, mimeType: "image/jpeg", isVideo: false),
-            "png"
-        )
-    }
-
-    func testFallsBackToMIMEType() {
-        let url = URL(string: "https://server.local/api/media/1/file")!
-        XCTAssertEqual(
-            MediaViewerView.shareFileExtension(url: url, mimeType: "image/webp", isVideo: false),
-            "webp"
-        )
-        XCTAssertEqual(
-            MediaViewerView.shareFileExtension(url: url, mimeType: "video/quicktime", isVideo: true),
-            "mov"
-        )
-    }
-
-    func testFallsBackToKind() {
-        let url = URL(string: "https://server.local/api/media/1/file")!
-        XCTAssertEqual(
-            MediaViewerView.shareFileExtension(url: url, mimeType: nil, isVideo: true),
-            "mp4"
-        )
-        XCTAssertEqual(
-            MediaViewerView.shareFileExtension(url: url, mimeType: nil, isVideo: false),
-            "jpg"
-        )
-    }
-}

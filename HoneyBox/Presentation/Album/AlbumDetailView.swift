@@ -3,12 +3,11 @@ import SwiftUI
 struct AlbumDetailView: View {
     @ObservedObject var env: AppEnvironment
     let albumId: Int
-
     @State private var album: AlbumDetail?
     @State private var errorMessage: String?
-    @State private var isLoading = false
+    @State private var retry = 0
     @State private var viewerIndex: Int?
-    @State private var isFavorite = false
+    private var isFavorite: Bool { album.map { env.isFavorite($0) } ?? false }
     @State private var titleVisible = true
 
     var body: some View {
@@ -42,13 +41,12 @@ struct AlbumDetailView: View {
                     Image(systemName: isFavorite ? "heart.fill" : "heart")
                         .foregroundStyle(isFavorite ? .red : .primary)
                 }
-                .disabled(album == nil)
+                .disabled(album == nil || env.pendingFavorites.contains(albumId))
                 .accessibilityLabel(isFavorite ? "Remove album from favorites" : "Add album to favorites")
             }
         }
-        .task(id: env.connection.state.isConfirmedOffline) {
-            guard !env.connection.state.isConfirmedOffline else { return }
-            if album == nil { await load() }
+        .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)") {
+            if !env.connection.state.isConfirmedOffline, album == nil { await load() }
         }
         .refreshable { await load() }
         .fullScreenCover(item: Binding(
@@ -60,18 +58,17 @@ struct AlbumDetailView: View {
                     env: env,
                     album: album,
                     startIndex: launch.index,
-                    onAlbumFavoriteChange: { isFavorite = $0 },
-                    onDismiss: { viewerIndex = nil }
+                    onDismiss: { _ in viewerIndex = nil }
                 )
             }
         }
         .overlay {
-            if isLoading && album == nil {
-                ProgressView()
+            if album == nil {
+                DetailPlaceholder(offline: env.connection.state.isConfirmedOffline, error: errorMessage) { retry += 1 }
             }
         }
         .alert("Error", isPresented: Binding(
-            get: { errorMessage != nil },
+            get: { album != nil && errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
             Button("OK", role: .cancel) {}
@@ -85,7 +82,9 @@ struct AlbumDetailView: View {
         let coverIndex = album.mediaItems.firstIndex { $0.id == album.coverMediaId }
             ?? album.mediaItems.firstIndex { $0.thumbUrl != nil && $0.thumbUrl == album.coverThumbUrl }
             ?? album.mediaItems.indices.first
-        let thumbnail = album.coverThumbUrl ?? coverIndex.flatMap { album.mediaItems[$0].thumbUrl }
+        let cover = coverIndex.map { album.mediaItems[$0] }
+        let thumbnail = cover?.thumbnailPath ?? album.coverThumbUrl
+        let display = cover.flatMap { $0.displayUrl == nil ? nil : $0.feedPath }
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
 
         return Button {
@@ -101,6 +100,7 @@ struct AlbumDetailView: View {
                     Label(date, systemImage: "calendar")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(1)
                 }
             }
             .foregroundStyle(.white)
@@ -111,8 +111,10 @@ struct AlbumDetailView: View {
             .background {
                 LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .overlay {
-                        if let url = env.api.absoluteURL(for: thumbnail) {
-                            RemoteImageView(url: url, maxPointSize: width, showsPlaceholder: false)
+                        if let url = env.api.absoluteURL(for: display ?? thumbnail) {
+                            RemoteImageView(url: url, fallbackURL: env.api.absoluteURL(for: thumbnail),
+                                            kind: display == nil ? .thumb : .full,
+                                            maxPointSize: width, showsPlaceholder: false)
                         }
                     }
                     .clipped()
@@ -232,30 +234,32 @@ struct AlbumDetailView: View {
             } else {
                 LazyVGrid(columns: columns, spacing: spacing) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, media in
-                        Button {
-                            viewerIndex = index
-                        } label: {
-                            MediaThumbCell(
-                                url: env.api.absoluteURL(for: media.thumbUrl),
-                                isVideo: media.isVideo, duration: media.durationSec, tile: tile
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(media.isVideo ? "Video \(index + 1)" : "Photo \(index + 1)")
+                        mediaTile(media, index: index, tile: tile)
                     }
                 }
             }
         }
     }
 
+    @ViewBuilder private func mediaTile(_ media: MediaItem, index: Int, tile: CGFloat) -> some View {
+        Button {
+            viewerIndex = index
+        } label: {
+            MediaThumbCell(url: env.api.absoluteURL(for: media.thumbnailPath),
+                           isVideo: media.isVideo, duration: media.durationSec, tile: tile)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(media.isVideo ? "Video \(index + 1)" : "Photo \(index + 1)")
+    }
+
     private func load() async {
-        isLoading = true
-        defer { isLoading = false }
+        errorMessage = nil
         do {
             let loaded = try await env.api.album(id: albumId)
+            try Task.checkCancellation()
+            let firstVisit = album == nil
             album = loaded
-            isFavorite = loaded.isFavorite ?? false
-            env.recordView(albumId)
+            if firstVisit { env.recordView(albumId) }
         } catch {
             if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
@@ -264,9 +268,7 @@ struct AlbumDetailView: View {
 
     private func toggleFavorite() async {
         do {
-            let result = try await env.api.toggleAlbumFavorite(id: albumId, isFavorite: !isFavorite)
-            isFavorite = result.isFavorite
-            album?.isFavorite = result.isFavorite
+            if let album { try await env.toggleFavorite(album) }
         } catch {
             if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription

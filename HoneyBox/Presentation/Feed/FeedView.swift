@@ -6,87 +6,233 @@ enum FeedDestination: Hashable {
     case tag(FeedTag.Destination)
 }
 
+/// Retain the full order, restoring evicted album details by ID.
+private struct FeedBuffer {
+    private(set) var order: [Int] = []
+    private(set) var albums: [Int: AlbumDetail] = [:]
+    private var seen = Set<Int>()
+    private(set) var seed: Int?
+    private(set) var nextOffset = 0
+    private(set) var nextCursor: String?
+    private(set) var hasMore = true
+
+    init(ids: [Int]? = nil) {
+        if let ids {
+            hasMore = false
+            order = ids
+        }
+    }
+
+    mutating func cache(_ album: AlbumDetail, near index: Int) {
+        albums[album.id] = album
+        trim(near: index)
+    }
+
+    mutating func discard(_ ids: Set<Int>, current: Int) -> Int {
+        guard !ids.isEmpty else { return current }
+        // Keep the same post on screen, or the next surviving one if it was removed.
+        let removedBefore = order.prefix(current).count { ids.contains($0) }
+        order.removeAll { ids.contains($0) }
+        for id in ids { albums.removeValue(forKey: id) }
+        // Keep deleted IDs in seen so a frozen cursor cannot reinsert them.
+        return min(current - removedBefore, max(0, order.count - 1))
+    }
+
+    mutating func append(_ response: FeedResponse, current: Int, cursorMode: Bool) {
+        seed = response.seed
+        let next = response.nextOffset ?? nextOffset + response.items.count
+        let advanced = cursorMode ? response.nextCursor != nil && response.nextCursor != nextCursor : next > nextOffset
+        hasMore = advanced && (response.hasMore ?? !response.items.isEmpty)
+        nextCursor = cursorMode ? response.nextCursor : nil
+        nextOffset = next
+        for album in response.items where !album.mediaItems.isEmpty && seen.insert(album.id).inserted {
+            order.append(album.id)
+            albums[album.id] = album
+        }
+        trim(near: current)
+    }
+
+    private mutating func trim(near current: Int) {
+        if albums.count > 62 {
+            var keep = Set(order.prefix(10))
+            keep.formUnion(order.suffix(36))
+            keep.formUnion(order.dropFirst(max(0, current - 2)).prefix(12))
+            albums = albums.filter { keep.contains($0.key) }
+        }
+    }
+}
+
 struct FeedView: View {
     @ObservedObject var env: AppEnvironment
-    /// False when another tab is selected — pauses any active Feed video.
     var isFeedTabActive: Bool = true
-    var isSceneActive: Bool = true
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
+    private let fixedOrder: Bool
+    private let catalog: AlbumQuery?
+    private var scoped: Bool { fixedOrder || catalog != nil }
+    @State private var filter: AlbumFilterOption = .all
+    @State private var appliedFilter: AlbumFilterOption = .all
+    @State private var years: [Int]?
+    @State private var feed: FeedBuffer
 
-    @State private var items: [AlbumDetail] = []
-    @State private var seed: Int?
-    @State private var nextOffset = 0
-    @State private var hasMore = true
-    @State private var isLoading = false
-    @State private var errorMessage: String?
+    init(env: AppEnvironment, isFeedTabActive: Bool = true, albumIDs: [Int]? = nil, catalog: AlbumQuery? = nil) {
+        self.env = env
+        self.isFeedTabActive = isFeedTabActive
+        fixedOrder = albumIDs != nil
+        self.catalog = catalog
+        _feed = State(initialValue: FeedBuffer(ids: albumIDs))
+    }
+
+    private struct ViewerLaunch: Identifiable {
+        let album: AlbumDetail
+        let page: Binding<Int>
+        var id: Int { album.id }
+    }
+    @State private var viewer: ViewerLaunch?
+    @State private var request: Task<FeedResponse, Error>?
+    private enum LoadFailure {
+        case refresh, more
+    }
+
+    @State private var failure: LoadFailure?
+    @State private var favoriteError = false
     @State private var currentIndex = 0
+    @AppStorage(AppPreferences.feedMuted) private var startMuted = true
+    @AppStorage(AppPreferences.feedAhead) private var postsAhead = FeedPrefetcher.postsAhead
     @State private var isMuted = true
     @State private var destination: FeedDestination?
     @State private var prefetcher = FeedPrefetcher()
-    /// Bumped on pull-to-refresh so pager hosts reset per-page horizontal index.
     @State private var feedGeneration = 0
 
     private var playbackAllowed: Bool {
-        isFeedTabActive && isSceneActive && destination == nil
+        isFeedTabActive && scenePhase == .active && destination == nil && viewer == nil
+    }
+
+    private var offline: Bool { env.connection.state.isConfirmedOffline }
+
+    private var upcomingIDs: [Int] {
+        guard playbackAllowed, !offline, postsAhead > 1 else { return [] }
+        return Array(feed.order.dropFirst(currentIndex + 2).prefix(postsAhead - 1))
     }
 
     private var prefetchRequests: [FeedPrefetcher.Request] {
-        guard playbackAllowed else { return [] }
-        return FeedPrefetcher.requests(in: items, after: currentIndex, baseURL: env.api.baseURL)
+        FeedPrefetcher.requests(for: upcomingIDs.compactMap { feed.albums[$0] }, baseURL: env.api.baseURL)
     }
 
-    // Ask for another batch while the full prefetch window still fits.
-    private var refillIndex: Int? {
-        guard playbackAllowed, hasMore, items.indices.contains(currentIndex),
-              items.count - currentIndex - 1 <= FeedPrefetcher.postsAhead + 1 else { return nil }
-        return currentIndex
+    private struct LoadKey: Equatable {
+        let offline: Bool
+        let filter: AlbumFilterOption
+    }
+
+    private struct PrefetchKey: Equatable {
+        let ids: [Int]
+        let generation: Int
+    }
+
+    private struct Refill: Equatable {
+        let index: Int
+        let cursor: String?
+        let offset: Int
+    }
+
+    private var refill: Refill? {
+        guard playbackAllowed, !offline, appliedFilter == filter, feed.hasMore, feed.seed != nil,
+              feed.order.count - currentIndex - 1 <= postsAhead + 1 else { return nil }
+        return Refill(index: currentIndex, cursor: feed.nextCursor, offset: feed.nextOffset)
     }
 
     var body: some View {
         GeometryReader { geometry in
-            if !items.isEmpty {
-                // Read the tab's safe area before extending the pager under the bars.
-                let safeInsets = geometry.safeAreaInsets
-                FeedPagingScrollView(
-                    axis: .vertical,
-                    pageCount: items.count,
-                    currentIndex: $currentIndex,
-                    generation: feedGeneration,
-                    preloadAdjacent: playbackAllowed,
-                    onIndexChange: { index in
-                        guard items.indices.contains(index) else { return }
-                        let albumID = items[index].id
-                        Task { env.recordView(albumID) }
-                    },
-                    onRefresh: { await refresh() },
-                    refreshTopInset: safeInsets.top
-                ) { index in
-                    let album = items[index]
-                    FeedAlbumPage(
-                        env: env,
-                        album: album,
-                        isActive: index == currentIndex && playbackAllowed,
-                        isMuted: $isMuted,
-                        safeInsets: safeInsets,
-                        onNavigate: { destination = $0 },
-                        onFavorite: { await toggleFavorite(albumID: album.id) }
-                    )
-                    .id(album.id)
-                }
-                .ignoresSafeArea(.container)
+            if !feed.order.isEmpty {
+                pager(insets: geometry.safeAreaInsets)
+                    .ignoresSafeArea(.container)
             }
         }
         .background(Color.black.ignoresSafeArea())
+        .overlay {
+            if feed.order.isEmpty { emptyFeed }
+        }
+        .overlay(alignment: .topLeading) {
+            if scoped {
+                Button("Close feed", systemImage: "xmark") { dismiss() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .environment(\.colorScheme, .dark)
+                    .padding(.leading, 14)
+                    .padding(.top, 4)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if !scoped && env.api.supports("feed_filters") {
+                AlbumFilterMenu(filter: $filter, facetYears: years)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .environment(\.colorScheme, .dark)
+                    .padding(.trailing, 14)
+                    .padding(.top, 4)
+                    .task(id: offline) {
+                        guard !offline, years == nil, env.api.supports("albums_facets") else { return }
+                        years = try? await env.api.catalog(AlbumQuery(), cursor: nil, limit: 1).facets?.years
+                    }
+            }
+        }
+        .fullScreenCover(item: $viewer) { launch in
+            MediaViewerView(env: env, album: launch.album, startIndex: launch.page.wrappedValue) { index in
+                launch.page.wrappedValue = index
+                viewer = nil
+            }
+        }
+        .task(id: PrefetchKey(ids: upcomingIDs, generation: feedGeneration)) {
+            let missing = upcomingIDs.filter { feed.albums[$0] == nil }
+            guard !missing.isEmpty else { return }
+            if env.api.supports("albums_batch") {
+                guard let batch = try? await env.api.albumBatch(ids: missing), !Task.isCancelled else { return }
+                var unavailable = Set(batch.missingIds)
+                for album in batch.items {
+                    if album.mediaItems.isEmpty { unavailable.insert(album.id) }
+                    else { feed.cache(album, near: currentIndex) }
+                }
+                discard(unavailable)
+                return
+            }
+            guard fixedOrder else { return }
+            for id in missing {
+                if Task.isCancelled { return }
+                do {
+                    let album = try await env.api.album(id: id)
+                    guard !Task.isCancelled else { return }
+                    if album.mediaItems.isEmpty { discard([id]) }
+                    else { feed.cache(album, near: currentIndex) }
+                } catch HoneyBaseAPIError.httpStatus(404, _) {
+                    if !Task.isCancelled { discard([id]) }
+                } catch {
+                    continue
+                }
+            }
+        }
+        .onChange(of: startMuted, initial: true) { _, value in isMuted = value }
         .onChange(of: prefetchRequests, initial: true) { _, requests in
-            prefetcher.update(requests) { [cache = env.mediaCache] request in
+            let near = feed.order.dropFirst(currentIndex).prefix(2).compactMap { feed.albums[$0] }
+            let keep = playbackAllowed && !offline ? FeedPrefetcher.requests(for: near, baseURL: env.api.baseURL) : []
+            prefetcher.update(requests, retaining: keep) { [cache = env.mediaCache] request in
                 await cache.prefetch(url: request.url, kind: request.kind)
             }
         }
-        .onDisappear { prefetcher.stop() }
-        .onChange(of: refillIndex, initial: true) { _, index in
-            if index != nil { Task { await loadMore() } }
+        .onDisappear {
+            prefetcher.stop()
+            request?.cancel()
+            request = nil
+        }
+        .onChange(of: refill, initial: true) { _, target in
+            if let target {
+                Task { if target == refill { await load(reset: false) } }
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
-        // Pages live in separate UIHostingControllers. Push onto the tab's stack here.
         .navigationDestination(item: $destination) { target in
             switch target {
             case .author(let id): AuthorDetailView(env: env, authorId: id)
@@ -94,92 +240,186 @@ struct FeedView: View {
             case .tag(let tag): tag.view(in: env)
             }
         }
-        .refreshable { await refresh() }
-        .task(id: env.connection.state.isConfirmedOffline) {
-            guard !env.connection.state.isConfirmedOffline else { return }
-            if items.isEmpty { await refresh() }
-            else if errorMessage != nil, refillIndex != nil { await loadMore() }
+        .refreshable { await load(reset: true) }
+        .task(id: LoadKey(offline: offline, filter: filter)) {
+            guard !fixedOrder, !offline else { return }
+            if appliedFilter != filter {
+                request?.cancel()
+                feed = FeedBuffer()
+                currentIndex = 0
+                feedGeneration += 1
+                appliedFilter = filter
+            }
+            if feed.order.isEmpty { await load(reset: true) }
         }
-        .overlay {
-            if items.isEmpty && env.connection.state.isConfirmedOffline {
-                EmptyStateView(title: "You’re offline", message: "The feed will reload when you reconnect.", systemImage: "wifi.slash")
-                    .foregroundStyle(.white)
-            } else if isLoading && items.isEmpty {
-                ProgressView().tint(.white)
-            } else if items.isEmpty, errorMessage != nil {
-                EmptyStateView(
-                    title: "Feed unavailable",
-                    message: errorMessage ?? "",
-                    systemImage: "wifi.exclamationmark"
+        .overlay(alignment: .top) {
+            if !feed.order.isEmpty, !offline, let failure {
+                Button {
+                    Task { await load(reset: failure == .refresh) }
+                } label: {
+                    Label(failure == .refresh ? "Retry refresh" : "Retry loading more posts", systemImage: "arrow.clockwise")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.glass)
+                .padding(.top, 6)
+            }
+        }
+        .alert("Couldn’t update favorites", isPresented: $favoriteError) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func pager(insets: EdgeInsets) -> some View {
+        // UIKit may lay out an old page count during refresh. Capture matching data.
+        let buffer = feed
+        let refresh: () async -> Void = { await load(reset: true) }
+        return FeedPagingScrollView(
+            axis: .vertical, pageCount: buffer.order.count, currentIndex: $currentIndex,
+            generation: feedGeneration, preloadAdjacent: playbackAllowed,
+            onRefresh: fixedOrder ? nil : refresh, refreshTopInset: insets.top
+        ) { index in
+            let id = buffer.order[index]
+            let active = index == currentIndex && playbackAllowed
+            FeedPost(env: env, id: id, cached: buffer.albums[id], onMissing: { discard([id]) }) { album in
+                FeedAlbumPage(
+                    env: env, album: album, isActive: active,
+                    preloadVideo: playbackAllowed && index == currentIndex + 1,
+                    isMuted: $isMuted, safeInsets: insets,
+                    onNavigate: { destination = $0 },
+                    onFavorite: { await toggleFavorite(album) },
+                    onOpenViewer: { viewer = ViewerLaunch(album: album, page: $0) },
+                    showsClose: scoped, isInViewer: viewer?.id == id
                 )
-                .foregroundStyle(.white)
             }
+            .id(id)
         }
     }
 
-    private func refresh() async {
-        seed = nil
-        nextOffset = 0
-        hasMore = true
-        feedGeneration += 1
-        await loadMore(reset: true)
+    private func discard(_ ids: Set<Int>) {
+        guard !ids.isEmpty else { return }
+        currentIndex = feed.discard(ids, current: currentIndex)
     }
 
-    private func loadMore(reset: Bool = false) async {
-        if reset {
-            while isLoading {
-                try? await Task.sleep(for: .milliseconds(40))
-                if Task.isCancelled { return }
+    @ViewBuilder
+    private var emptyFeed: some View {
+        if offline {
+            EmptyStateView(title: "You’re offline", message: "The feed will reload when you reconnect.", systemImage: "wifi.slash")
+                .foregroundStyle(.white)
+        } else if fixedOrder {
+            ContentUnavailableView("No posts available", systemImage: "photo.stack")
+                .environment(\.colorScheme, .dark)
+        } else if request != nil || (feed.seed == nil && failure == nil) {
+            ProgressView().tint(.white)
+        } else {
+            ContentUnavailableView {
+                Label(failure == nil ? (filter == .all ? "No posts yet" : "No matching posts") : "Feed unavailable",
+                      systemImage: failure == nil ? "photo.stack" : "wifi.exclamationmark")
+            } actions: {
+                if filter != .all {
+                    Button("Reset Filters") { filter = .all }
+                        .buttonStyle(.glass)
+                }
+                Button("Reload") { Task { await load(reset: true) } }
+                    .buttonStyle(.glass)
             }
-        } else if isLoading {
+            .environment(\.colorScheme, .dark)
+        }
+    }
+
+    private func load(reset: Bool) async {
+        guard !fixedOrder, !Task.isCancelled else { return }
+        if reset {
+            request?.cancel()
+        } else if request != nil || !feed.hasMore {
             return
         }
-        guard hasMore || reset else { return }
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            if env.connection.state.baseURL == nil {
-                await env.connection.probeNow(reason: "feed")
-                if Task.isCancelled { return }
+        let offset = reset ? 0 : feed.nextOffset
+        let seed = reset ? nil : feed.seed
+        let cursor = reset ? nil : feed.nextCursor
+        let selectedFilter = filter
+        let task = Task<FeedResponse, Error> { [api = env.api] in
+            if let catalog {
+                let page = try await api.catalogFeed(catalog, cursor: cursor)
+                return FeedResponse(seed: 0, items: page.items, hasMore: page.hasMore, nextCursor: page.nextCursor)
             }
-            let response = try await env.api.feed(
-                limit: 10,
-                offset: reset ? 0 : nextOffset,
-                seed: seed
-            )
-            if Task.isCancelled { return }
-            applyFeedResponse(response, reset: reset)
-            errorMessage = nil
+            do {
+                return try await api.feed(limit: 10, offset: offset, seed: seed, cursor: cursor, filter: selectedFilter)
+            } catch HoneyBaseAPIError.httpStatus(410, _) where cursor != nil {
+                // Restart the expired session while keeping already visible posts in place.
+                return try await api.feed(limit: 10, filter: selectedFilter)
+            }
+        }
+        request = task
+        failure = nil
+        defer { if request == task { request = nil } }
+        do {
+            let response = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: { task.cancel() }
+            guard request == task, !Task.isCancelled, selectedFilter == filter else { return }
+            let cursorMode = catalog != nil || env.api.supports("feed_cursor")
+            if reset {
+                var updated = FeedBuffer()
+                updated.append(response, current: 0, cursorMode: cursorMode)
+                feed = updated
+                currentIndex = 0
+                feedGeneration += 1
+            } else {
+                feed.append(response, current: currentIndex, cursorMode: cursorMode)
+            }
         } catch {
-            if TaskCancellation.isCancellation(error) { return }
-            // Transport retry is handled inside HoneyBaseAPIClient; surface remaining failures.
-            errorMessage = error.localizedDescription
+            guard request == task, !TaskCancellation.isCancellation(error) else { return }
+            failure = reset ? .refresh : .more
         }
     }
 
-    private func applyFeedResponse(_ response: FeedResponse, reset: Bool) {
-        seed = response.seed
-        nextOffset = response.nextOffset ?? ((reset ? 0 : nextOffset) + response.items.count)
-        hasMore = response.hasMore ?? !response.items.isEmpty
-        if reset {
-            items = response.items
-            currentIndex = 0
-        } else {
-            let existing = Set(items.map(\.id))
-            items.append(contentsOf: response.items.filter { !existing.contains($0.id) })
+    private func toggleFavorite(_ album: AlbumDetail) async {
+        do {
+            try await env.toggleFavorite(album)
+        } catch {
+            if !TaskCancellation.isCancellation(error) { favoriteError = true }
         }
     }
+}
 
-    private func toggleFavorite(albumID: Int) async {
-        do {
-            guard let album = items.first(where: { $0.id == albumID }) else { return }
-            let result = try await env.api.toggleAlbumFavorite(id: albumID, isFavorite: album.isFavorite.map { !$0 })
-            if let idx = items.firstIndex(where: { $0.id == albumID }) {
-                items[idx].isFavorite = result.isFavorite
+private struct FeedPost<Content: View>: View {
+    @ObservedObject var env: AppEnvironment
+    let id: Int
+    let cached: AlbumDetail?
+    let onMissing: () -> Void
+    @ViewBuilder let content: (AlbumDetail) -> Content
+    @State private var restored: AlbumDetail?
+    @State private var error: String?
+    @State private var retry = 0
+
+    var body: some View {
+        let offline = env.connection.state.isConfirmedOffline
+        Group {
+            if let album = cached ?? restored {
+                if album.mediaItems.isEmpty {
+                    ContentUnavailableView("No media", systemImage: "photo.on.rectangle")
+                        .environment(\.colorScheme, .dark)
+                } else {
+                    content(album)
+                }
+            } else {
+                DetailPlaceholder(offline: offline, error: error) { retry += 1 }
+                    .environment(\.colorScheme, .dark)
             }
-        } catch {
-            if TaskCancellation.isCancellation(error) { return }
-            errorMessage = error.localizedDescription
+        }
+        .task(id: "\(id)|\(retry)|\(offline)|\(cached == nil)") {
+            guard !offline, cached == nil, restored == nil else { return }
+            error = nil
+            do {
+                let album = try await env.api.album(id: id)
+                try Task.checkCancellation()
+                if album.mediaItems.isEmpty { onMissing() }
+                else { restored = album }
+            } catch HoneyBaseAPIError.httpStatus(404, _) {
+                if !Task.isCancelled { onMissing() }
+            } catch {
+                if !TaskCancellation.isCancellation(error) { self.error = error.localizedDescription }
+            }
         }
     }
 }

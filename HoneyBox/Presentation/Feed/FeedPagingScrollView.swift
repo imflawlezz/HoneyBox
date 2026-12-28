@@ -8,6 +8,8 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
     @Binding var currentIndex: Int
     var generation: Int = 0
     var preloadAdjacent = true
+    var allowsPaging = true
+    var loops = false
     var onIndexChange: (Int) -> Void = { _ in }
     var onRefresh: (() async -> Void)? = nil
     var refreshTopInset: CGFloat = 0
@@ -20,6 +22,7 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> PagingContainerViewController {
         let container = PagingContainerViewController()
         container.scrollView.axis = axis
+        container.scrollView.panGestureRecognizer.maximumNumberOfTouches = 1
         container.scrollView.scrollsToTop = axis == .vertical
         container.scrollView.delegate = context.coordinator
         context.coordinator.container = container
@@ -45,12 +48,21 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
         weak var container: PagingContainerViewController?
         private(set) var hosts: [Int: UIHostingController<Page>] = [:]
         private var lastPageSize: CGSize = .zero
-        private var lastSyncedIndex: Int?
+        private var lastSyncedSlot: Int?
+        // A copy of the opposite end on each side lets UIKit page across the seam.
+        private var padding: Int {
+            parent.loops && parent.axis == .horizontal && parent.pageCount > 1 ? 1 : 0
+        }
+
+        private func pageIndex(for slot: Int) -> Int {
+            guard padding > 0 else { return slot }
+            return (slot + parent.pageCount - 1) % parent.pageCount
+        }
         private var refreshTask: Task<Void, Never>?
         private var isRefreshing = false
         private var armedForRefresh = false
-        private let pullHaptic = UIImpactFeedbackGenerator(style: .light)
-        private let thresholdHaptic = UIImpactFeedbackGenerator(style: .medium)
+        private lazy var pullHaptic = UIImpactFeedbackGenerator(style: .light)
+        private lazy var thresholdHaptic = UIImpactFeedbackGenerator(style: .medium)
         private var lastHapticStep = 0
         private var didFireThresholdHaptic = false
         private let refreshThreshold: CGFloat = 78
@@ -71,39 +83,40 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
         func relayout(pageSize: CGSize) {
             guard let container, pageSize.width > 0, pageSize.height > 0 else { return }
             let scroll = container.scrollView
-            let count = max(1, parent.pageCount)
-            let index = min(max(0, parent.currentIndex), count - 1)
+            let count = parent.pageCount + 2 * padding
+            let slot = min(max(0, parent.currentIndex), max(0, parent.pageCount - 1)) + padding
             let sizeChanged = pageSize != lastPageSize
             lastPageSize = pageSize
 
             scroll.isScrollEnabled = parent.pageCount > 1 || parent.onRefresh != nil
+            scroll.allowsPaging = parent.allowsPaging
             scroll.alwaysBounceVertical = parent.axis == .vertical && parent.onRefresh != nil
-            let lastOrigin = origin(for: count - 1, size: pageSize)
+            let lastOrigin = origin(for: max(0, count - 1), size: pageSize)
             let contentSize = CGSize(width: lastOrigin.x + pageSize.width, height: lastOrigin.y + pageSize.height)
             if scroll.contentSize != contentSize {
                 scroll.contentSize = contentSize
             }
             if isRefreshing {
-                lastSyncedIndex = index
-            } else if sizeChanged || index != lastSyncedIndex {
-                lastSyncedIndex = index
-                scroll.setContentOffset(origin(for: index, size: pageSize), animated: false)
+                lastSyncedSlot = slot
+            } else if sizeChanged || slot != lastSyncedSlot {
+                lastSyncedSlot = slot
+                scroll.setContentOffset(origin(for: slot, size: pageSize), animated: false)
             }
 
-            // Mount neighbors before the next gesture. Their image tasks warm the cache
-            // and leave a decoded frame ready to slide in, even on the first swipe.
+            // Mount neighbors early so the first swipe has a decoded frame.
             let radius = parent.preloadAdjacent ? 1 : 0
-            let window = max(0, index - radius)..<min(parent.pageCount, index + radius + 1)
+            let window = max(0, slot - radius)..<min(count, slot + radius + 1)
             for existing in hosts.keys where !window.contains(existing) {
                 detachHost(at: existing)
             }
-            for pageIndex in window {
-                let frame = CGRect(origin: origin(for: pageIndex, size: pageSize), size: pageSize)
-                if let host = hosts[pageIndex] {
-                    host.rootView = parent.page(pageIndex)
-                    host.view.frame = frame
+            for position in window {
+                let frame = CGRect(origin: origin(for: position, size: pageSize), size: pageSize)
+                let page = parent.page(pageIndex(for: position))
+                if let host = hosts[position] {
+                    host.rootView = page
+                    if host.view.frame != frame { host.view.frame = frame }
                 } else {
-                    let host = UIHostingController(rootView: parent.page(pageIndex))
+                    let host = UIHostingController(rootView: page)
                     host.safeAreaRegions = []
                     host.view.backgroundColor = .black
                     host.view.clipsToBounds = true
@@ -111,15 +124,15 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
                     container.addChild(host)
                     scroll.addSubview(host.view)
                     host.didMove(toParent: container)
-                    hosts[pageIndex] = host
+                    hosts[position] = host
                 }
             }
-            scroll.bringSubviewToFront(container.refreshIndicator)
+            if parent.onRefresh != nil { scroll.bringSubviewToFront(container.refreshIndicator) }
         }
 
         func installRefreshControlIfNeeded() {
-            guard let scroll = container?.scrollView else { return }
-            guard parent.axis == .vertical, parent.onRefresh != nil else {
+            guard parent.axis == .vertical, let scroll = container?.scrollView else { return }
+            guard parent.onRefresh != nil else {
                 scroll.refreshControl = nil
                 container?.refreshIndicator.isHidden = true
                 return
@@ -170,6 +183,7 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
         }
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            guard parent.onRefresh != nil else { return }
             pullHaptic.prepare()
             thresholdHaptic.prepare()
             lastHapticStep = 0
@@ -225,7 +239,7 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
             for index in hosts.keys {
                 detachHost(at: index)
             }
-            lastSyncedIndex = nil
+            lastSyncedSlot = nil
         }
 
         private func detachHost(at index: Int) {
@@ -258,8 +272,20 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
             let length = horizontal ? scrollView.bounds.width : scrollView.bounds.height
             let offset = horizontal ? scrollView.contentOffset.x : scrollView.contentOffset.y
             guard length > 0, parent.pageCount > 0 else { return }
-            let index = min(parent.pageCount - 1, max(0, Int((offset / length).rounded())))
-            lastSyncedIndex = index
+            let lastSlot = parent.pageCount - 1 + 2 * padding
+            let slot = min(lastSlot, max(0, Int((offset / length).rounded())))
+            let index = pageIndex(for: slot)
+            let canonical = index + padding
+            if slot != canonical {
+                // Move the mounted pages together so the visible image stays decoded.
+                let shift = canonical - slot
+                hosts = Dictionary(uniqueKeysWithValues: hosts.map { ($0.key + shift, $0.value) })
+                for (position, host) in hosts {
+                    host.view.frame.origin = origin(for: position, size: scrollView.bounds.size)
+                }
+                scrollView.setContentOffset(origin(for: canonical, size: scrollView.bounds.size), animated: false)
+            }
+            lastSyncedSlot = canonical
             guard index != parent.currentIndex else { return }
             parent.currentIndex = index
             parent.onIndexChange(index)
@@ -269,7 +295,13 @@ struct FeedPagingScrollView<Page: View>: UIViewControllerRepresentable {
 
 final class PagingContainerViewController: UIViewController {
     let scrollView = BoundsPagingScrollView()
-    let refreshIndicator = FeedRefreshIndicatorView()
+    lazy var refreshIndicator: FeedRefreshIndicatorView = {
+        let indicator = FeedRefreshIndicatorView()
+        indicator.isUserInteractionEnabled = false
+        indicator.isHidden = true
+        scrollView.addSubview(indicator)
+        return indicator
+    }()
 
     override func loadView() {
         scrollView.isPagingEnabled = true
@@ -278,9 +310,6 @@ final class PagingContainerViewController: UIViewController {
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.backgroundColor = .black
-        refreshIndicator.isUserInteractionEnabled = false
-        refreshIndicator.isHidden = true
-        scrollView.addSubview(refreshIndicator)
         view = scrollView
     }
 }
@@ -362,6 +391,7 @@ final class FeedRefreshIndicatorView: UIView {
 
 final class BoundsPagingScrollView: UIScrollView {
     var axis: Axis = .vertical
+    var allowsPaging = true
     var onBoundsChange: ((CGSize) -> Void)?
     private var lastReported: CGSize = .zero
 
@@ -372,7 +402,7 @@ final class BoundsPagingScrollView: UIScrollView {
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === panGestureRecognizer,
-           !acceptsPan(velocity: panGestureRecognizer.velocity(in: self)) {
+           !allowsPaging || !acceptsPan(velocity: panGestureRecognizer.velocity(in: self)) {
             return false
         }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)

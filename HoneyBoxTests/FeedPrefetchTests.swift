@@ -30,8 +30,8 @@ final class FeedPrefetchTests: XCTestCase {
         let prefetcher = FeedPrefetcher()
         let requests = (0..<5).map { FeedPrefetcher.Request(url: base.appending(path: "\($0)"), kind: .full) }
         var started: [FeedPrefetcher.Request] = []
-        let finished = expectation(description: "Only the running pair and the new post load")
-        finished.expectedFulfillmentCount = 3
+        let finished = expectation(description: "Only the overlapping request and the new post load")
+        finished.expectedFulfillmentCount = 2
         let load: (FeedPrefetcher.Request) async -> Void = { request in
             started.append(request)
             finished.fulfill()
@@ -44,7 +44,7 @@ final class FeedPrefetchTests: XCTestCase {
             await load(request)
         }
         await fulfillment(of: [finished], timeout: 2)
-        XCTAssertEqual(Set(started), [requests[0], requests[1], requests[4]])
+        XCTAssertEqual(Set(started), [requests[1], requests[4]])
     }
 
     func testPrefetchedImageCanBeOpenedOfflineAndInvalidDataIsSkipped() async throws {

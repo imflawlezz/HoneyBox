@@ -9,7 +9,6 @@ private enum AppTab: Hashable {
 
 struct MainTabView: View {
     @ObservedObject var env: AppEnvironment
-    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: AppTab = .home
     @State private var keyboardVisible = false
 
@@ -25,8 +24,7 @@ struct MainTabView: View {
                 NavigationStack {
                     FeedView(
                         env: env,
-                        isFeedTabActive: selectedTab == .feed,
-                        isSceneActive: scenePhase == .active
+                        isFeedTabActive: selectedTab == .feed
                     )
                 }
             }
