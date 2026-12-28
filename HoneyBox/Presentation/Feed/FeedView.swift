@@ -97,6 +97,7 @@ struct FeedView: View {
         let editor: AlbumEditorSheet
     }
 
+    @State private var adminTools = AdminAlbumTools()
     @State private var editor: EditorLaunch?
     @State private var loadedRevision = 0
     @State private var viewer: ViewerLaunch?
@@ -117,6 +118,7 @@ struct FeedView: View {
 
     private var playbackAllowed: Bool {
         isFeedTabActive && scenePhase == .active && destination == nil && viewer == nil && editor == nil
+            && adminTools.deletion == nil && !adminTools.action.running
     }
 
     private var offline: Bool { env.connection.state.isConfirmedOffline }
@@ -197,6 +199,8 @@ struct FeedView: View {
                 viewer = nil
             }
         }
+        .modifier(AdminDeletionControls(store: env.admin, tools: adminTools))
+        .adminOperation(adminTools.action)
         .sheet(item: $editor) { launch in
             if env.adminEnabled {
                 AlbumEditor(env: env, id: launch.id, editor: launch.editor, queue: false, advance: {})
@@ -204,12 +208,15 @@ struct FeedView: View {
         }
         .onChange(of: playbackAllowed && !offline ? env.catalogRevision : nil, initial: true) { _, revision in
             guard let revision, revision != loadedRevision else { return }
+            let needsReload = loadedRevision < env.admin.lastReloadRevision
             loadedRevision = revision
             guard !feed.order.isEmpty else { return }
+            let previousCount = feed.order.count
+            discard(env.admin.removedAlbums)
+            guard needsReload || previousCount != feed.order.count else { return }
             request?.cancel()
             request = nil
-            discard(env.admin.removedAlbums)
-            feed.invalidateDetails()
+            if needsReload { feed.invalidateDetails() }
             feedGeneration += 1
             if !fixedOrder && (feed.order.isEmpty || refill != nil) {
                 Task { await load(reset: feed.order.isEmpty) }
@@ -317,6 +324,10 @@ struct FeedView: View {
                     onNavigate: { destination = $0 },
                     onFavorite: { await toggleFavorite(album) },
                     onEdit: { editor = EditorLaunch(id: album.id, editor: $0) },
+                    onDelete: {
+                        guard env.adminEnabled, !offline, !env.admin.saving else { return }
+                        adminTools.deletion = .init(album)
+                    },
                     onOpenViewer: { viewer = ViewerLaunch(album: album, page: $0) },
                     showsClose: scoped, isInViewer: viewer?.id == id
                 )

@@ -10,6 +10,7 @@ struct FeedAlbumPage: View {
     var onNavigate: (FeedDestination) -> Void
     var onFavorite: () async -> Void
     var onEdit: (AlbumEditorSheet) -> Void
+    var onDelete: () -> Void
 
     var onOpenViewer: (Binding<Int>) -> Void
     var showsClose: Bool
@@ -232,10 +233,14 @@ struct FeedAlbumPage: View {
                 let openAlbum = feedActionButton(systemImage: "rectangle.stack") {
                     onNavigate(.album(album.id))
                 }
+                .accessibilityLabel("Open album")
                 if env.adminEnabled {
                     openAlbum.contextMenu {
                         Button("Edit Details", systemImage: "pencil") { onEdit(.details) }
                         Button("Edit Tags", systemImage: "tag") { onEdit(.tags) }
+                        Divider()
+                        Button("Delete Album", systemImage: "trash", role: .destructive, action: onDelete)
+                            .disabled(env.connection.state.isConfirmedOffline || env.admin.saving)
                     }
                 } else {
                     openAlbum

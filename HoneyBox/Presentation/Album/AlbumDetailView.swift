@@ -47,9 +47,9 @@ struct AlbumDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ConnectionToolbar(connection: env.connection)
-            if env.adminEnabled, album != nil {
+            if env.adminEnabled, let album {
                 ToolbarItem(placement: .topBarTrailing) {
-                    AdminAlbumMenu(tools: adminTools)
+                    AdminAlbumMenu(album: album, tools: adminTools)
                         .disabled(env.connection.state.isConfirmedOffline)
                 }
             }
@@ -283,7 +283,7 @@ struct AlbumDetailView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(media.isVideo ? "Video \(index + 1)" : "Photo \(index + 1)")
-        if env.adminEnabled {
+        if env.adminEnabled, let album {
             button
                 .overlay(alignment: .topLeading) {
                     if currentCover {
@@ -301,8 +301,8 @@ struct AlbumDetailView: View {
                             .allowsHitTesting(false)
                     } else if adminTools.quickDelete {
                         Button("Delete File", systemImage: "trash.fill", role: .destructive) {
-                            if (album?.mediaItems.count ?? 0) <= 1 {
-                                adminTools.deletion = .files([media.id])
+                            if album.mediaItems.count <= 1 {
+                                adminTools.deletion = .init(album, files: [media.id])
                             } else {
                                 adminTools.action.perform(env.admin, .removeMedia([media.id])) { receipt in
                                     if receipt.albumDeleted == true || receipt.deletedAlbumIds?.contains(albumId) == true {
@@ -318,7 +318,7 @@ struct AlbumDetailView: View {
                 }
                 .contextMenu {
                     if !selecting {
-                        AdminMediaActions(store: env.admin, tools: adminTools, albumId: albumId,
+                        AdminMediaActions(store: env.admin, tools: adminTools, album: album,
                                           mediaId: media.id, isCover: currentCover)
                     }
                 }

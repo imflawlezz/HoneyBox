@@ -22,9 +22,19 @@ final class AdminAlbumTools {
     var selected = Set<Int>()
     var quickDelete = false
     var confirmQuickDelete = false
-    enum Deletion: Equatable {
-        case album
-        case files([Int])
+    // Keep the original target even if the feed advances while the alert is open.
+    struct Deletion: Equatable {
+        let albumId: Int
+        let title: String
+        let fileCount: Int
+        let files: [Int]?
+
+        init(_ album: AlbumDetail, files: [Int]? = nil) {
+            albumId = album.id
+            title = album.title
+            fileCount = album.mediaItems.count
+            self.files = files
+        }
     }
     var deletion: Deletion?
     var advanceOnDismiss = false
@@ -41,6 +51,7 @@ final class AdminAlbumTools {
 }
 
 struct AdminAlbumMenu: View {
+    let album: AlbumDetail
     @Bindable var tools: AdminAlbumTools
     @AppStorage(AppPreferences.instantDelete) private var instantDelete = false
 
@@ -60,7 +71,7 @@ struct AdminAlbumMenu: View {
                     if instantDelete { tools.quickDelete = true }
                     else { tools.confirmQuickDelete = true }
                 }
-                Button("Delete Album", systemImage: "trash", role: .destructive) { tools.deletion = .album }
+                Button("Delete Album", systemImage: "trash", role: .destructive) { tools.deletion = .init(album) }
             }
         }
     }
@@ -69,20 +80,20 @@ struct AdminAlbumMenu: View {
 struct AdminMediaActions: View {
     let store: AdminStore
     let tools: AdminAlbumTools
-    let albumId: Int
+    let album: AlbumDetail
     let mediaId: Int
     let isCover: Bool
 
     var body: some View {
         Button(isCover ? "Current Cover" : "Set as Cover", systemImage: "photo.badge.checkmark") {
-            tools.action.perform(store, .album(albumId, AdminAlbumPatch(coverMediaId: mediaId))) { _ in
+            tools.action.perform(store, .album(album.id, AdminAlbumPatch(coverMediaId: mediaId))) { _ in
                 tools.updatedCover = mediaId
                 tools.endSelection()
             }
         }
         .disabled(isCover)
         Button("Delete File", systemImage: "trash", role: .destructive) {
-            tools.deletion = .files([mediaId])
+            tools.deletion = .init(album, files: [mediaId])
         }
     }
 }
@@ -113,7 +124,7 @@ struct AdminAlbumControls: ViewModifier {
                                 .buttonStyle(.glass)
                             }
                             Button("Delete", systemImage: "trash", role: .destructive) {
-                                tools.deletion = .files(tools.selected.sorted())
+                                tools.deletion = .init(album, files: tools.selected.sorted())
                             }
                             .buttonStyle(.glass)
                             .labelStyle(.iconOnly)
@@ -143,7 +154,7 @@ struct AdminAlbumControls: ViewModifier {
                 .onChange(of: phase) { if phase != .active { tools.quickDelete = false } }
                 .onChange(of: tools.action.error) { if tools.action.error != nil { tools.quickDelete = false } }
                 .onDisappear { tools.quickDelete = false }
-                .modifier(AdminDeletionControls(store: env.admin, album: album, tools: tools) { deleted in
+                .modifier(AdminDeletionControls(store: env.admin, tools: tools) { deleted in
                     if deleted { close() }
                 })
                 .adminOperation(tools.action)
@@ -153,11 +164,10 @@ struct AdminAlbumControls: ViewModifier {
     }
 }
 
-private struct AdminDeletionControls: ViewModifier {
+struct AdminDeletionControls: ViewModifier {
     let store: AdminStore
-    let album: AlbumDetail
     let tools: AdminAlbumTools
-    let completion: (Bool) -> Void
+    var completion: ((Bool) -> Void)?
     @AppStorage(AppPreferences.instantDelete) private var instantDelete = false
 
     func body(content: Content) -> some View {
@@ -175,48 +185,43 @@ private struct AdminDeletionControls: ViewModifier {
                 Button("Cancel", role: .cancel) {}
                 Button("Delete Permanently", role: .destructive) { perform(target) }
             } message: { target in
-                switch target {
-                case .album:
-                    Text("The album and all \(album.mediaItems.count) files will be permanently deleted from the server.")
-                case .files(let ids) where ids.count >= album.mediaItems.count:
-                    Text("This will also delete the empty album “\(album.title)”. This cannot be undone.")
-                case .files:
-                    Text("The selected files will be permanently removed from the server.")
+                if let ids = target.files {
+                    Text(ids.count >= target.fileCount
+                         ? "This will also delete the empty album “\(target.title)”. This cannot be undone."
+                         : "The selected files will be permanently removed from the server.")
+                } else {
+                    Text("The album and all \(target.fileCount) files will be permanently deleted from the server.")
                 }
             }
     }
 
     private func title(for target: AdminAlbumTools.Deletion?) -> String {
-        switch target {
-        case .album: "Delete “\(album.title)”?"
-        case .files(let ids): ids.count == 1 ? "Delete this file?" : "Delete \(ids.count) files?"
-        case nil: ""
-        }
+        guard let target else { return "" }
+        guard let ids = target.files else { return "Delete “\(target.title)”?" }
+        return ids.count == 1 ? "Delete this file?" : "Delete \(ids.count) files?"
     }
 
     private func perform(_ target: AdminAlbumTools.Deletion) {
-        switch target {
-        case .album:
-            tools.action.perform(store, .delete(.albums, album.id)) { _ in completion(true) }
-        case .files(let ids):
+        if let ids = target.files {
             tools.action.perform(store, .removeMedia(ids)) { receipt in
                 tools.endSelection()
-                completion(receipt.albumDeleted == true || receipt.deletedAlbumIds?.contains(album.id) == true)
+                completion?(receipt.albumDeleted == true || receipt.deletedAlbumIds?.contains(target.albumId) == true)
             }
+        } else {
+            tools.action.perform(store, .delete(.albums, target.albumId)) { _ in completion?(true) }
         }
     }
 }
 
 struct AdminViewerControls: ViewModifier {
     @ObservedObject var env: AppEnvironment
-    let album: AlbumDetail
     let tools: AdminAlbumTools
     let close: () -> Void
 
     func body(content: Content) -> some View {
         if env.adminEnabled {
             content
-                .modifier(AdminDeletionControls(store: env.admin, album: album, tools: tools) { _ in close() })
+                .modifier(AdminDeletionControls(store: env.admin, tools: tools) { _ in close() })
                 .adminOperation(tools.action)
         } else {
             content

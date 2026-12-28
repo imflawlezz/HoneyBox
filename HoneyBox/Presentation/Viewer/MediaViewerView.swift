@@ -62,7 +62,7 @@ struct MediaViewerView: View {
             .toolbar(chromeVisible ? .visible : .hidden, for: .navigationBar)
             .toolbar(showBottomBar ? .visible : .hidden, for: .bottomBar)
         }
-        .modifier(AdminViewerControls(env: env, album: album, tools: adminTools, close: close))
+        .modifier(AdminViewerControls(env: env, tools: adminTools, close: close))
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { landscape = $0 }
         .preferredColorScheme(.dark)
         .statusBarHidden(!chromeVisible)
@@ -172,7 +172,7 @@ struct MediaViewerView: View {
             .accessibilityLabel(isFavorite ? "Remove album from favorites" : "Add album to favorites")
             if env.adminEnabled, let current {
                 Menu("Manage File", systemImage: "ellipsis") {
-                    AdminMediaActions(store: env.admin, tools: adminTools, albumId: album.id, mediaId: current.id,
+                    AdminMediaActions(store: env.admin, tools: adminTools, album: album, mediaId: current.id,
                                       isCover: (adminTools.updatedCover ?? album.coverMediaId) == current.id)
                 }
             }
