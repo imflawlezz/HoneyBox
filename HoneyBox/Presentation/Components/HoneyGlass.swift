@@ -1,8 +1,7 @@
 import SwiftUI
 
 extension View {
-    /// Native Liquid Glass on iOS 26+, ultra-thin material fallback otherwise.
-    @ViewBuilder
+        @ViewBuilder
     func honeyGlass(
         _ glass: HoneyGlassStyle = .regular,
         in shape: HoneyGlassShape = .capsule

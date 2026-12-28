@@ -115,7 +115,10 @@ struct HomeAlbumsView: View {
         }
     }
 
+    @State private var loadedRevision = 0
+
     private struct LoadKey: Equatable {
+        let revision: Int
         let catalog: AlbumQuery?
         let offline: Bool
         let expand: Bool
@@ -134,7 +137,7 @@ struct HomeAlbumsView: View {
         } else {
             current = albums ?? preview
         }
-        let cards = current.map(env.updatedCard)
+        let cards = env.admin.remainingAlbums(current).map(env.updatedCard)
         switch section {
         case .favorites: return cards.filter { $0.isFavorite == true }
         case .lastWatched:
@@ -226,10 +229,12 @@ struct HomeAlbumsView: View {
                 }
             }
         }
-        .task(id: LoadKey(catalog: catalog, offline: env.connection.state.isConfirmedOffline, expand: expandFavorites)) {
+        .task(id: LoadKey(revision: env.admin.lastReloadRevision, catalog: catalog, offline: env.connection.state.isConfirmedOffline, expand: expandFavorites)) {
             guard !env.connection.state.isConfirmedOffline else { return }
-            if section == .random, albums != nil { return }
-            await load()
+            let revision = env.admin.lastReloadRevision
+            if section == .random, albums != nil, loadedRevision == revision { return }
+            await load(refresh: loadedRevision != revision)
+            if !Task.isCancelled { loadedRevision = revision }
         }
         .onChange(of: filter) {
             if deferredFavorites != nil { expandFavorites = true }

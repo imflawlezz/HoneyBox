@@ -42,14 +42,19 @@ struct SearchView: View {
         let scoped = scope == .albums && term.isEmpty
             ? env.api.supports("albums_catalog")
             : scope != .all && !term.isEmpty && env.api.supports("scoped_search")
-        let data = term.isEmpty ? browse : (results?.query == term ? results : nil)
+        let snapshot = term.isEmpty ? browse : (results?.query == term ? results : nil)
+        let data = snapshot.map { snapshot in
+            var visible = snapshot
+            visible.albums = env.admin.remainingAlbums(snapshot.albums)
+            return visible
+        }
         VStack(spacing: 0) {
             SearchFilters(selection: $scope)
             if scoped {
                 if env.connection.state.isConfirmedOffline {
                     EmptyStateView(title: "You’re offline", message: "Search will resume when you reconnect.", systemImage: "wifi.slash")
                 } else {
-                    scopedResults(term)
+                    scopedResults(term).id(env.admin.lastReloadRevision)
                 }
             } else if let data {
                 if scope.count(in: data) > 0 {
@@ -94,6 +99,13 @@ struct SearchView: View {
         }
         .searchable(text: $query)
         .autocorrectionDisabled()
+        .onChange(of: env.admin.lastReloadRevision) {
+            browse = nil
+            results = nil
+            albumPages = AlbumPages()
+            searchYears = nil
+            retry += 1
+        }
         .task(id: Request(term: term, retry: retry, offline: env.connection.state.isConfirmedOffline, scoped: scoped)) {
             guard !scoped else { return }
             if data == nil && !env.connection.state.isConfirmedOffline { await load(term) }

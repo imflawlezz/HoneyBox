@@ -3,6 +3,13 @@ import SwiftUI
 struct AlbumDetailView: View {
     @ObservedObject var env: AppEnvironment
     let albumId: Int
+    var administrative = false
+    var adminQueueNext: (() -> Void)? = nil
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var adminTools = AdminAlbumTools()
+    @State private var loadedRevision = 0
+
     @State private var album: AlbumDetail?
     @State private var errorMessage: String?
     @State private var retry = 0
@@ -18,6 +25,12 @@ struct AlbumDetailView: View {
                         header(album, width: geo.size.width)
                             .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
                         let albumTags = FeedTag.tags(for: album.characters ?? [])
+                        if env.adminEnabled && adminQueueNext != nil {
+                            Button("Tag & Next", systemImage: "tag.fill") { adminTools.sheet = .tags }
+                                .buttonStyle(.glassProminent)
+                                .controlSize(.large)
+                                .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
+                        }
                         if !albumTags.isEmpty {
                             tags(albumTags)
                         }
@@ -34,6 +47,12 @@ struct AlbumDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ConnectionToolbar(connection: env.connection)
+            if env.adminEnabled, album != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AdminAlbumMenu(tools: adminTools)
+                        .disabled(env.connection.state.isConfirmedOffline)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Task { await toggleFavorite() }
@@ -45,8 +64,19 @@ struct AlbumDetailView: View {
                 .accessibilityLabel(isFavorite ? "Remove album from favorites" : "Add album to favorites")
             }
         }
-        .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)") {
-            if !env.connection.state.isConfirmedOffline, album == nil { await load() }
+        .modifier(AdminAlbumControls(env: env, album: album, tools: adminTools, next: adminQueueNext) {
+            adminTools.closeOnce { dismiss() }
+        })
+        .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)|\(env.catalogRevision)|\(viewerIndex == nil)") {
+            guard !env.connection.state.isConfirmedOffline, viewerIndex == nil else { return }
+            if env.admin.removedAlbums.contains(albumId) {
+                if !adminTools.action.running && adminTools.action.warning == nil { adminTools.closeOnce { dismiss() } }
+            } else if album == nil || loadedRevision != env.catalogRevision {
+                await load()
+            }
+        }
+        .onChange(of: env.adminEnabled) {
+            if !env.adminEnabled { adminTools = AdminAlbumTools() }
         }
         .refreshable { await load() }
         .fullScreenCover(item: Binding(
@@ -242,26 +272,78 @@ struct AlbumDetailView: View {
     }
 
     @ViewBuilder private func mediaTile(_ media: MediaItem, index: Int, tile: CGFloat) -> some View {
-        Button {
-            viewerIndex = index
+        let selecting = env.adminEnabled && adminTools.selecting
+        let currentCover = album?.coverMediaId == media.id
+        let button = Button {
+            if selecting { adminTools.toggle(media.id) }
+            else { viewerIndex = index }
         } label: {
             MediaThumbCell(url: env.api.absoluteURL(for: media.thumbnailPath),
                            isVideo: media.isVideo, duration: media.durationSec, tile: tile)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(media.isVideo ? "Video \(index + 1)" : "Photo \(index + 1)")
+        if env.adminEnabled {
+            button
+                .overlay(alignment: .topLeading) {
+                    if currentCover {
+                        Image(systemName: "photo.fill").font(.caption.bold()).foregroundStyle(.white)
+                            .padding(6).background(.black.opacity(0.55), in: Circle()).padding(5)
+                            .accessibilityLabel("Album cover").allowsHitTesting(false)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if selecting {
+                        Image(systemName: adminTools.selected.contains(media.id) ? "checkmark.circle.fill" : "circle")
+                            .font(.title2).symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color.accentColor)
+                            .background(.black.opacity(0.4), in: Circle()).padding(7)
+                            .allowsHitTesting(false)
+                    } else if adminTools.quickDelete {
+                        Button("Delete File", systemImage: "trash.fill", role: .destructive) {
+                            if (album?.mediaItems.count ?? 0) <= 1 {
+                                adminTools.deletion = .files([media.id])
+                            } else {
+                                adminTools.action.perform(env.admin, .removeMedia([media.id])) { receipt in
+                                    if receipt.albumDeleted == true || receipt.deletedAlbumIds?.contains(albumId) == true {
+                                        adminTools.closeOnce { dismiss() }
+                                    }
+                                }
+                            }
+                        }
+                        .disabled(loadedRevision != env.catalogRevision)
+                        .labelStyle(.iconOnly).buttonStyle(.borderedProminent).tint(.red)
+                        .buttonBorderShape(.circle).controlSize(.large).padding(4)
+                    }
+                }
+                .contextMenu {
+                    if !selecting {
+                        AdminMediaActions(store: env.admin, tools: adminTools, albumId: albumId,
+                                          mediaId: media.id, isCover: currentCover)
+                    }
+                }
+        } else { button }
     }
 
     private func load() async {
         errorMessage = nil
         do {
+            let revision = env.catalogRevision
             let loaded = try await env.api.album(id: albumId)
             try Task.checkCancellation()
             let firstVisit = album == nil
+            guard revision == env.catalogRevision else { return }
+            loadedRevision = revision
             album = loaded
-            if firstVisit { env.recordView(albumId) }
+            if !adminTools.selected.isEmpty {
+                adminTools.selected.formIntersection(loaded.mediaItems.map(\.id))
+            }
+            if firstVisit && !administrative { env.recordView(albumId) }
+        } catch HoneyBaseAPIError.httpStatus(404, _) where env.adminEnabled {
+            env.admin.removedAlbum(albumId)
         } catch {
             if TaskCancellation.isCancellation(error) { return }
+            adminTools.quickDelete = false
             errorMessage = error.localizedDescription
         }
     }

@@ -41,7 +41,7 @@ struct HomeView: View {
                 .accessibilityLabel("Menu")
             }
         }
-        .task(id: offline) {
+        .task(id: "\(offline)-\(env.catalogRevision)") {
             errorMessage = nil
             if !offline { await load() }
         }
@@ -151,7 +151,7 @@ struct HomeView: View {
     }
 
     private func albumRow(_ section: HomeAlbumSection) -> some View {
-        let items = home.map(section.albums) ?? []
+        let items = env.admin.remainingAlbums(home.map(section.albums) ?? [])
         return VStack(alignment: .leading, spacing: 8) {
             sectionHeader(
                 section.rawValue, symbol: section.symbol, color: section.color

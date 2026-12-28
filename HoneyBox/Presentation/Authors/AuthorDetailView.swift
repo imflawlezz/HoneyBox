@@ -5,6 +5,8 @@ struct AuthorDetailView: View {
     let authorId: Int
     var summary: AuthorSummary? = nil
 
+    @Environment(\.dismiss) private var dismiss
+    @State private var loadedRevision = 0
     @State private var pages = AlbumPages()
     @State private var detail: AuthorDetail?
     @State private var errorMessage: String?
@@ -34,11 +36,24 @@ struct AuthorDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ConnectionToolbar(connection: env.connection)
+            if env.adminEnabled, detail != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AdminProfileButton(env: env, kind: .authors, id: authorId) { dismiss() }
+                }
+            }
             AlbumFilterToolbar(filter: $filterOption, albums: detail?.albums ?? [], facetYears: pages.years)
         }
-        .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)") {
+        .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)|\(env.catalogRevision)") {
             guard !env.connection.state.isConfirmedOffline else { return }
-            if detail == nil { await load() }
+            if env.admin.wasRemoved(.authors, id: authorId) {
+                if detail == nil { dismiss() }
+                return
+            }
+            if loadedRevision != env.catalogRevision {
+                if loadedRevision < env.admin.lastReloadRevision { pages = AlbumPages() }
+                loadedRevision = env.catalogRevision
+                await load(refresh: true)
+            } else if detail == nil { await load() }
         }
         .refreshable {
             await load(refresh: true)
@@ -83,6 +98,16 @@ struct AuthorDetailView: View {
             ArtistCounts(albums: artist.albumCount ?? artist.albums.count, media: artist.mediaCount)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
+
+            if env.adminEnabled {
+                NavigationLink {
+                    AdminAlbumList(env: env, filter: AdminAlbumQuery(authorId: artist.id, untagged: true))
+                } label: {
+                    Label("Untagged Albums", systemImage: "tag.slash")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.glass)
+            }
 
             if let bio = artist.bio?.trimmingCharacters(in: .whitespacesAndNewlines), !bio.isEmpty {
                 Text(bio)

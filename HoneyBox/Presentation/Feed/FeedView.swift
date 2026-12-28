@@ -23,6 +23,10 @@ private struct FeedBuffer {
         }
     }
 
+    mutating func invalidateDetails() {
+        albums.removeAll(keepingCapacity: true)
+    }
+
     mutating func cache(_ album: AlbumDetail, near index: Int) {
         albums[album.id] = album
         trim(near: index)
@@ -88,6 +92,13 @@ struct FeedView: View {
         let page: Binding<Int>
         var id: Int { album.id }
     }
+    private struct EditorLaunch: Identifiable {
+        let id: Int
+        let editor: AlbumEditorSheet
+    }
+
+    @State private var editor: EditorLaunch?
+    @State private var loadedRevision = 0
     @State private var viewer: ViewerLaunch?
     @State private var request: Task<FeedResponse, Error>?
     private enum LoadFailure {
@@ -105,7 +116,7 @@ struct FeedView: View {
     @State private var feedGeneration = 0
 
     private var playbackAllowed: Bool {
-        isFeedTabActive && scenePhase == .active && destination == nil && viewer == nil
+        isFeedTabActive && scenePhase == .active && destination == nil && viewer == nil && editor == nil
     }
 
     private var offline: Bool { env.connection.state.isConfirmedOffline }
@@ -184,6 +195,24 @@ struct FeedView: View {
             MediaViewerView(env: env, album: launch.album, startIndex: launch.page.wrappedValue) { index in
                 launch.page.wrappedValue = index
                 viewer = nil
+            }
+        }
+        .sheet(item: $editor) { launch in
+            if env.adminEnabled {
+                AlbumEditor(env: env, id: launch.id, editor: launch.editor, queue: false, advance: {})
+            }
+        }
+        .onChange(of: playbackAllowed && !offline ? env.catalogRevision : nil, initial: true) { _, revision in
+            guard let revision, revision != loadedRevision else { return }
+            loadedRevision = revision
+            guard !feed.order.isEmpty else { return }
+            request?.cancel()
+            request = nil
+            discard(env.admin.removedAlbums)
+            feed.invalidateDetails()
+            feedGeneration += 1
+            if !fixedOrder && (feed.order.isEmpty || refill != nil) {
+                Task { await load(reset: feed.order.isEmpty) }
             }
         }
         .task(id: PrefetchKey(ids: upcomingIDs, generation: feedGeneration)) {
@@ -287,6 +316,7 @@ struct FeedView: View {
                     isMuted: $isMuted, safeInsets: insets,
                     onNavigate: { destination = $0 },
                     onFavorite: { await toggleFavorite(album) },
+                    onEdit: { editor = EditorLaunch(id: album.id, editor: $0) },
                     onOpenViewer: { viewer = ViewerLaunch(album: album, page: $0) },
                     showsClose: scoped, isInViewer: viewer?.id == id
                 )

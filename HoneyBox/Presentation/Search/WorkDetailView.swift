@@ -6,7 +6,7 @@ struct WorkDetailView: View {
     var summary: WorkSummary? = nil
 
     private func load() async throws -> WorkDetail {
-        guard let summary, summary.previewThumbUrls != nil, env.api.supports("albums_catalog") else {
+        guard env.catalogRevision == 0, let summary, summary.previewThumbUrls != nil, env.api.supports("albums_catalog") else {
             return try await env.api.work(id: workId)
         }
         let characters = try await env.api.characters(workId: workId)

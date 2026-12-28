@@ -15,6 +15,8 @@ struct CatalogDetailPage<Detail: CatalogDetail, Header: View>: View {
     let fetch: () async throws -> Detail
     @ViewBuilder let header: (Detail, CGFloat) -> Header
 
+    @Environment(\.dismiss) private var dismiss
+    @State private var loadedRevision = 0
     @State private var pages = AlbumPages()
     @State private var detail: Detail?
     @State private var filter: AlbumFilterOption = .all
@@ -43,6 +45,17 @@ struct CatalogDetailPage<Detail: CatalogDetail, Header: View>: View {
         .navigationTitle(headerVisible ? "" : detail?.name ?? "")
         .toolbar {
             ConnectionToolbar(connection: env.connection)
+            if env.adminEnabled, detail != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    switch source {
+                    case .work(let id):
+                        AdminProfileButton(env: env, kind: .works, id: id) { dismiss() }
+                    case .character(let id):
+                        AdminProfileButton(env: env, kind: .characters, id: id) { dismiss() }
+                    default: EmptyView()
+                    }
+                }
+            }
             AlbumFilterToolbar(filter: $filter, albums: detail?.albums ?? [], facetYears: pages.years)
         }
         .overlay {
@@ -56,9 +69,20 @@ struct CatalogDetailPage<Detail: CatalogDetail, Header: View>: View {
         )) {
             Button("OK", role: .cancel) {}
         } message: { Text(error ?? "") }
-        .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)") {
+        .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)|\(env.catalogRevision)") {
             guard !env.connection.state.isConfirmedOffline else { return }
-            if detail == nil {
+            switch source {
+            case .work(let id) where env.admin.wasRemoved(.works, id: id),
+                 .character(let id) where env.admin.wasRemoved(.characters, id: id):
+                if detail == nil { dismiss() }
+                return
+            default: break
+            }
+            if loadedRevision != env.catalogRevision {
+                if loadedRevision < env.admin.lastReloadRevision { pages = AlbumPages() }
+                loadedRevision = env.catalogRevision
+                await load()
+            } else if detail == nil {
                 if let initial { detail = initial } else { await load() }
             }
         }
@@ -74,6 +98,9 @@ struct CatalogDetailPage<Detail: CatalogDetail, Header: View>: View {
             let updated = try await fetch()
             try Task.checkCancellation()
             detail = updated
+        } catch HoneyBaseAPIError.httpStatus(404, _) where env.adminEnabled && detail != nil {
+            // Deleting or merging the parent work can remove this character too.
+            dismiss()
         } catch {
             if !TaskCancellation.isCancellation(error) { self.error = error.localizedDescription }
         }

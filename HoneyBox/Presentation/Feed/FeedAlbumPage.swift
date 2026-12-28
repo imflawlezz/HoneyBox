@@ -9,6 +9,7 @@ struct FeedAlbumPage: View {
     let safeInsets: EdgeInsets
     var onNavigate: (FeedDestination) -> Void
     var onFavorite: () async -> Void
+    var onEdit: (AlbumEditorSheet) -> Void
 
     var onOpenViewer: (Binding<Int>) -> Void
     var showsClose: Bool
@@ -228,8 +229,16 @@ struct FeedAlbumPage: View {
                     Task { await onFavorite() }
                 }
                 .disabled(env.pendingFavorites.contains(album.id))
-                feedActionButton(systemImage: "rectangle.stack") {
+                let openAlbum = feedActionButton(systemImage: "rectangle.stack") {
                     onNavigate(.album(album.id))
+                }
+                if env.adminEnabled {
+                    openAlbum.contextMenu {
+                        Button("Edit Details", systemImage: "pencil") { onEdit(.details) }
+                        Button("Edit Tags", systemImage: "tag") { onEdit(.tags) }
+                    }
+                } else {
+                    openAlbum
                 }
                 if album.mediaItems.indices.contains(pageIndex), album.mediaItems[pageIndex].isVideo {
                     feedActionButton(systemImage: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {

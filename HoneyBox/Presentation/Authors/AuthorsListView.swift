@@ -43,7 +43,7 @@ struct AuthorsListView: View {
             }
         }
         .refreshable { await load(refresh: true) }
-        .task(id: env.connection.state.isConfirmedOffline) {
+        .task(id: "\(env.connection.state.isConfirmedOffline)-\(env.catalogRevision)") {
             if !env.connection.state.isConfirmedOffline { await load() }
         }
         .overlay {

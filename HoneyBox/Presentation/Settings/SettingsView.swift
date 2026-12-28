@@ -2,6 +2,10 @@ import SwiftUI
 
 struct SettingsSection: View {
     @ObservedObject var env: AppEnvironment
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showAdmin = false
+    private let adminColor: Color = .red
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Settings")
@@ -36,7 +40,26 @@ struct SettingsSection: View {
                     AboutSettings(connection: env.connection)
                 }
             }
+
+            group {
+                rowLabel("Admin Mode", "lock.shield.fill", adminColor, isOn: $env.adminEnabled)
+                if env.adminEnabled {
+                    VStack(spacing: 0) {
+                        Divider().padding(.leading, 62)
+                        Button { showAdmin = true } label: {
+                            rowLabel("Admin", "wrench.and.screwdriver.fill", adminColor)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .transition(.opacity.combined(with: .offset(y: -6)))
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: env.adminEnabled)
         }
+        .fullScreenCover(isPresented: $showAdmin) {
+            if env.adminEnabled { AdminView(env: env) }
+        }
+        .onChange(of: env.adminEnabled) { if !env.adminEnabled { showAdmin = false } }
     }
 
     private func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {

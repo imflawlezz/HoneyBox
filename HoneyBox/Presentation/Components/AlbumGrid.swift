@@ -79,7 +79,7 @@ struct AlbumBrowserSection: View {
         let server = request == nil ? nil : pages
         let ready = server?.query == request
         let loaded = server.map { ready ? $0.items : [] } ?? albums
-        let cards = loaded.map(env.updatedCard)
+        let cards = env.admin.remainingAlbums(loaded).map(env.updatedCard)
         let displayed = request != nil
             ? cards.filter { filter.matches($0) }
             : LibraryBrowsing.sortedAlbums(cards, sort: sortOption, filter: filter, motion: env.motion)

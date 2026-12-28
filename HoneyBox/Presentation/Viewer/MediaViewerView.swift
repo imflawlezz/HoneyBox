@@ -9,6 +9,7 @@ struct MediaViewerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var index: Int
+    @State private var adminTools = AdminAlbumTools()
     @AppStorage(AppPreferences.nextEdge) private var nextEdge: NextEdge = .right
     @AppStorage(AppPreferences.viewerLoop) private var loop = false
     @AppStorage(AppPreferences.keepAwake) private var keepAwake = true
@@ -61,6 +62,7 @@ struct MediaViewerView: View {
             .toolbar(chromeVisible ? .visible : .hidden, for: .navigationBar)
             .toolbar(showBottomBar ? .visible : .hidden, for: .bottomBar)
         }
+        .modifier(AdminViewerControls(env: env, album: album, tools: adminTools, close: close))
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { landscape = $0 }
         .preferredColorScheme(.dark)
         .statusBarHidden(!chromeVisible)
@@ -94,6 +96,7 @@ struct MediaViewerView: View {
 
     private var pages: some View {
         let suspendPlayback = paused || showingGrid || scenePhase != .active
+            || (env.adminEnabled && (adminTools.deletion != nil || adminTools.action.running))
         let baseURL = env.api.baseURL
         let selected = index
         let edgeTapsEnabled = nextEdge != .off && album.mediaItems.count > 1
@@ -167,7 +170,12 @@ struct MediaViewerView: View {
             }
             .disabled(env.pendingFavorites.contains(album.id))
             .accessibilityLabel(isFavorite ? "Remove album from favorites" : "Add album to favorites")
-
+            if env.adminEnabled, let current {
+                Menu("Manage File", systemImage: "ellipsis") {
+                    AdminMediaActions(store: env.admin, tools: adminTools, albumId: album.id, mediaId: current.id,
+                                      isCover: (adminTools.updatedCover ?? album.coverMediaId) == current.id)
+                }
+            }
         }
         if isVideo && !landscape {
             ToolbarSpacer(.flexible, placement: .bottomBar)
