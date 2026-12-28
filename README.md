@@ -4,6 +4,25 @@ HoneyBox is a native iPhone and iPad client for browsing a personal media librar
 
 **This repository ships the iOS client only.** No server or server installer is provided. You can implement the [HoneyBase HTTP API](docs/API.md) in any language, using any storage backend. The [OpenAPI schema](docs/openapi.json) defines the endpoints and response formats.
 
+<p align="center">
+  <img src="docs/screenshots/home.jpg" width="32%" alt="Home with artists, new albums and viewing history">
+  <img src="docs/screenshots/feed.jpg" width="32%" alt="Feed showing A Dreamer’s Lake by David Revoy">
+  <img src="docs/screenshots/album.jpg" width="32%" alt="Album with Tyson Tan’s Kiki splash art for Krita">
+</p>
+
+<details>
+<summary>Explore more screens</summary>
+
+<p align="center">
+  <img src="docs/screenshots/artist.jpg" width="32%" alt="David Revoy’s artist page with album covers">
+  <img src="docs/screenshots/viewer.jpg" width="32%" alt="Full-screen viewer showing Pepper">
+  <img src="docs/screenshots/search.jpg" width="32%" alt="Search by artist, work or character">
+</p>
+
+</details>
+
+Artwork by **David Revoy** and **Tyson Tan**. Albums, favorites and counts are from a demo library. [Artwork credits and licenses](docs/screenshots/README.md)
+
 ## Get started
 
 1. **Build the app.** Open `HoneyBox.xcodeproj` in Xcode 26.3 or later. Select the `HoneyBox` scheme and an iOS 26.2 or later simulator or device. For a physical device, choose a signing team and a bundle identifier available to that team. See [local signing](#local-signing).
