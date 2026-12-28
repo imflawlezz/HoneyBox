@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -14,16 +15,40 @@ actor MediaCache {
     /// Bump when decode strategy / keying changes so stale soft thumbs are discarded.
     static let diskCacheVersion = "v3-retina-sizebucket"
 
-    private let memory = NSCache<NSString, UIImage>()
+    private final class MemoryEntry {
+        let image: ImageAsset
+        let expires: Date
+        init(_ image: ImageAsset, expires: Date) {
+            self.image = image
+            self.expires = expires
+        }
+    }
+    private let memory = NSCache<NSString, MemoryEntry>()
     private let fileManager = FileManager.default
     private let rootURL: URL
     private var limitBytes: Int64
-    // Conservative free space from the last LRU scan. Avoid walking the cache
-    // directory for each thumbnail, avatar and photo in a prefetch batch.
+    // Estimate remaining space between LRU scans to avoid one scan per write.
     private var remainingDiskBytes: Int64 = 0
     private let ioSession: URLSession
     private weak var connection: ServerConnectionManager?
-    private var inflightDownloads: [String: Task<Data, Error>] = [:]
+    private struct TransferKey: Hashable {
+        let url: URL
+        let etag: String?
+    }
+    private struct Payload: Sendable {
+        let data: Data
+        let validation: PreviewValidation
+        let unchanged: Bool
+    }
+    private struct Download {
+        let task: Task<Payload, Error>
+        var consumers: Set<UUID> = []
+    }
+
+    private var inflightDownloads: [TransferKey: Download] = [:]
+    private var generation = 0
+    private let decoders = [ImageDecodeWorker(), ImageDecodeWorker()]
+    private var nextDecoder = 0
 
     init(
         limitBytes: Int64 = ServerURLStore.defaultDiskCacheLimitBytes,
@@ -40,7 +65,6 @@ actor MediaCache {
                 "HoneyBoxMediaCache-\(Self.diskCacheVersion)",
                 isDirectory: true
             )
-            // Drop previous unversioned / older cache folders if present.
             for legacyName in ["HoneyBoxMediaCache", "HoneyBoxMediaCache-v2-retina1080"] {
                 let legacy = caches.appendingPathComponent(legacyName, isDirectory: true)
                 try? fileManager.removeItem(at: legacy)
@@ -77,9 +101,10 @@ actor MediaCache {
     }
 
     func clearAll() {
+        generation += 1
         memory.removeAllObjects()
-        for (_, task) in inflightDownloads {
-            task.cancel()
+        for download in inflightDownloads.values {
+            download.task.cancel()
         }
         inflightDownloads.removeAll()
         try? fileManager.removeItem(at: rootURL)
@@ -87,15 +112,45 @@ actor MediaCache {
         remainingDiskBytes = 0
     }
 
-    /// Fetch encoded bytes only. If the user swipes here mid-download, image(for:)
-    /// joins the same request and decodes at the actual viewport size.
+    /// Foreground decoders can join a prefetch without starting another transfer.
     func prefetch(url: URL, kind: MediaCacheKind) async {
-        let fileURL = diskURL(forKey: diskCacheKey(for: url, kind: kind))
-        guard !fileManager.fileExists(atPath: fileURL.path),
-              let data = try? await downloadData(from: url),
+        let revision = generation
+        let identity = await connection?.cacheIdentity(for: url) ?? url
+        let fileURL = diskURL(forKey: diskCacheKey(for: identity, kind: kind))
+        guard !Task.isCancelled, revision == generation, !fileManager.fileExists(atPath: fileURL.path),
+              let payload = try? await downloadData(from: url),
+              !Task.isCancelled, generation == revision,
               !fileManager.fileExists(atPath: fileURL.path),
-              ImageDecoder.isImage(data) else { return }
-        store(data, at: fileURL)
+              ImageDecoder.isImage(payload.data) else { return }
+        store(payload.data, at: fileURL)
+        if kind != .full { payload.validation.write(to: fileURL) }
+    }
+
+    func isAnimatedImage(at url: URL) async throws -> Bool {
+        try Task.checkCancellation()
+        let identity = await connection?.cacheIdentity(for: url) ?? url
+        let file = diskURL(forKey: diskCacheKey(for: identity, kind: .full))
+        if let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+           let animated = ImageAnimation.isAnimated(data, complete: true) {
+            return animated
+        }
+        let revision = generation
+        var request = URLRequest(url: url)
+        request.setValue("bytes=0-16383", forHTTPHeaderField: "Range")
+        let (prefix, response) = try await ioSession.data(for: request)
+        guard let http = response as? HTTPURLResponse, [200, 206].contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let complete = http.statusCode == 200 || prefix.count < 16384
+        if let result = ImageAnimation.isAnimated(prefix, complete: complete) { return result }
+        guard !complete else { throw URLError(.cannotDecodeContentData) }
+        // Some formats only reveal a second frame beyond the first range.
+        let data = try await downloadData(from: url).data
+        guard let result = ImageAnimation.isAnimated(data, complete: true) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        if revision == generation, !fileManager.fileExists(atPath: file.path) { store(data, at: file) }
+        return result
     }
 
     func image(
@@ -103,65 +158,135 @@ actor MediaCache {
         kind: MediaCacheKind,
         maxPixelSize: CGFloat
     ) async throws -> UIImage {
-        let memKey = memoryCacheKey(for: url, kind: kind, maxPixelSize: maxPixelSize)
-        if let cached = memory.object(forKey: memKey as NSString) {
-            return cached
+        try await imageAsset(for: url, kind: kind, maxPixelSize: maxPixelSize).poster
+    }
+
+    func imageAsset(
+        for url: URL,
+        kind: MediaCacheKind,
+        maxPixelSize: CGFloat
+    ) async throws -> ImageAsset {
+        try Task.checkCancellation()
+        let revision = generation
+        let identity = await connection?.cacheIdentity(for: url) ?? url
+        guard generation == revision, !Task.isCancelled else { throw CancellationError() }
+        let memKey = memoryCacheKey(for: identity, kind: kind, maxPixelSize: maxPixelSize)
+        let cached = memory.object(forKey: memKey as NSString)
+        if let cached, cached.expires > Date() { return cached.image }
+
+        let fileURL = diskURL(forKey: diskCacheKey(for: identity, kind: kind))
+        var bytes = try? Data(contentsOf: fileURL, options: .mappedIfSafe)
+        var expires = Date.distantFuture
+        if kind != .full, bytes != nil {
+            let previous = PreviewValidation.read(from: fileURL)
+            expires = previous?.expires ?? .distantPast
+            if expires <= Date() {
+                do {
+                    let result = try await downloadData(from: url, etag: previous?.etag)
+                    guard revision == generation else { throw CancellationError() }
+                    if !result.unchanged {
+                        guard ImageDecoder.isImage(result.data) else { throw URLError(.cannotDecodeContentData) }
+                        store(result.data, at: fileURL, replacing: bytes?.count ?? 0)
+                        bytes = result.data
+                    }
+                    result.validation.write(to: fileURL)
+                    expires = result.validation.expires
+                } catch {
+                    guard NetworkRecovery.isTransportFailure(error) else { throw error }
+                    // A flaky connection should not blank an existing cover.
+                    expires = Date().addingTimeInterval(60)
+                }
+            }
         }
 
-        let diskKey = diskCacheKey(for: url, kind: kind)
-        let fileURL = diskURL(forKey: diskKey)
-        if let data = try? Data(contentsOf: fileURL) {
-            if let image = ImageDecoder.downsample(data: data, maxPixelSize: maxPixelSize) {
+        func remember(_ image: ImageAsset) -> ImageAsset {
+            memory.setObject(MemoryEntry(image, expires: expires), forKey: memKey as NSString, cost: image.memoryCost)
+            return image
+        }
+
+        if let bytes {
+            if let image = try await decode(bytes, kind: kind, size: maxPixelSize, revision: revision) {
                 touch(fileURL)
-                memory.setObject(image, forKey: memKey as NSString, cost: ImageDecoder.memoryCost(for: image))
-                return image
+                return remember(image)
             }
             try? fileManager.removeItem(at: fileURL)
         }
 
-        let data = try await downloadData(from: url)
-        guard let image = ImageDecoder.downsample(data: data, maxPixelSize: maxPixelSize) else {
+        let payload = try await downloadData(from: url)
+        guard let image = try await decode(payload.data, kind: kind, size: maxPixelSize, revision: revision) else {
             throw URLError(.cannotDecodeContentData)
         }
 
         // A prefetch or another decode size may already have saved the shared download.
         if !fileManager.fileExists(atPath: fileURL.path) {
-            store(data, at: fileURL)
+            store(payload.data, at: fileURL)
+            if kind != .full { payload.validation.write(to: fileURL) }
         }
-        memory.setObject(image, forKey: memKey as NSString, cost: ImageDecoder.memoryCost(for: image))
+        if kind != .full { expires = payload.validation.expires }
+        return remember(image)
+    }
+
+    private func decode(_ data: Data, kind: MediaCacheKind, size: CGFloat, revision: Int) async throws -> ImageAsset? {
+        guard generation == revision else { throw CancellationError() }
+        let worker = decoders[nextDecoder]
+        nextDecoder = (nextDecoder + 1) % decoders.count
+        let image = try await worker.decode(data, maxPixelSize: size, animated: kind == .full)
+        try Task.checkCancellation()
+        guard generation == revision else { throw CancellationError() }
         return image
     }
 
     // MARK: - Downloads
 
-    private func downloadData(from url: URL) async throws -> Data {
-        let key = url.absoluteString
+    private func downloadData(from url: URL, etag: String? = nil) async throws -> Payload {
+        let key = TransferKey(url: url, etag: etag)
+        try Task.checkCancellation()
+        let consumer = UUID()
+        let task: Task<Payload, Error>
         if let existing = inflightDownloads[key] {
-            return try await existing.value
-        }
-
-        let task = Task<Data, Error> {
-            do {
-                return try await fetch(url)
-            } catch {
-                guard NetworkRecovery.isTransportFailure(error) else { throw error }
-                try await Task.sleep(for: .milliseconds(350))
-                if let connection, !(await connection.shouldRetryMedia(url)) { throw error }
-                try Task.checkCancellation()
-                return try await fetch(url)
+            task = existing.task
+        } else {
+            task = Task {
+                do {
+                    return try await fetch(key)
+                } catch {
+                    guard NetworkRecovery.isTransportFailure(error) else { throw error }
+                    try await Task.sleep(for: .milliseconds(350))
+                    if let connection, !(await connection.shouldRetryMedia(url)) { throw error }
+                    try Task.checkCancellation()
+                    return try await fetch(key)
+                }
             }
+            inflightDownloads[key] = Download(task: task)
         }
-        inflightDownloads[key] = task
-        defer { inflightDownloads[key] = nil }
-        return try await task.value
+        inflightDownloads[key]?.consumers.insert(consumer)
+        defer { release(key, consumer: consumer) }
+        return try await withTaskCancellationHandler {
+            let data = try await task.value
+            try Task.checkCancellation()
+            return data
+        } onCancel: {
+            Task { await self.release(key, consumer: consumer) }
+        }
     }
 
-    private func fetch(_ url: URL) async throws -> Data {
-        let (data, response) = try await ioSession.data(from: url)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+    // A visible image and a prefetch can share a request. Only the last one may cancel it.
+    private func release(_ key: TransferKey, consumer: UUID) {
+        guard inflightDownloads[key]?.consumers.remove(consumer) != nil,
+              inflightDownloads[key]?.consumers.isEmpty == true else { return }
+        inflightDownloads.removeValue(forKey: key)?.task.cancel()
+    }
+
+    private func fetch(_ key: TransferKey) async throws -> Payload {
+        var request = URLRequest(url: key.url)
+        request.setValue(key.etag, forHTTPHeaderField: "If-None-Match")
+        let (data, response) = try await ioSession.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) || (http.statusCode == 304 && key.etag != nil) else {
             throw URLError(.badServerResponse)
         }
-        return data
+        return Payload(data: data, validation: PreviewValidation(http, previous: key.etag),
+                       unchanged: http.statusCode == 304)
     }
 
     // MARK: - Disk LRU
@@ -193,13 +318,20 @@ actor MediaCache {
         return max(bucket, 64)
     }
 
-    private func store(_ data: Data, at fileURL: URL) {
+    private func store(_ data: Data, at fileURL: URL, replacing oldSize: Int = 0) {
+        // A single oversized file must not evict the entire library of previews.
+        guard data.count <= limitBytes else {
+            if oldSize > 0, (try? fileManager.removeItem(at: fileURL)) != nil {
+                remainingDiskBytes += Int64(oldSize)
+            }
+            return
+        }
         do {
             try data.write(to: fileURL, options: .atomic)
         } catch {
             return
         }
-        remainingDiskBytes -= Int64(data.count)
+        remainingDiskBytes -= Int64(data.count - oldSize)
         if remainingDiskBytes < 0 { enforceDiskLimit() }
     }
 
@@ -224,7 +356,9 @@ actor MediaCache {
 
         remainingDiskBytes = limitBytes - entries.reduce(0) { $0 + $1.size }
         guard remainingDiskBytes < 0 else { return }
-        let doomed = Set(Self.evictLRU(entries: entries, limitBytes: limitBytes))
+        // Evict in batches so successive prefetch writes rarely require another scan.
+        let reserve = min(limitBytes / 8, 128 * 1024 * 1024)
+        let doomed = Set(Self.evictLRU(entries: entries, limitBytes: limitBytes - reserve))
         for entry in entries where doomed.contains(entry.url) {
             do {
                 try fileManager.removeItem(at: entry.url)
@@ -245,7 +379,11 @@ actor MediaCache {
     }
 
     private func encodeKey(_ raw: String) -> String {
-        raw.data(using: .utf8)!.base64EncodedString()
+        // Keep existing short cache names, but never exceed the filesystem
+        // component limit for long CDN URLs and query strings.
+        let bytes = Data(raw.utf8)
+        let key = bytes.count > 189 ? Data(SHA256.hash(data: bytes)) : bytes
+        return key.base64EncodedString()
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "+", with: "-")
     }

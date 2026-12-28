@@ -53,8 +53,8 @@ struct MediaThumbCell: View {
             }
         }
         .frame(width: tile, height: tile)
-        .clipShape(.rect(cornerRadius: 13))
-        .contentShape(.rect(cornerRadius: 13))
+        .clipShape(.rect(cornerRadius: GalleryGridMetrics.mediaCorner))
+        .contentShape(.rect(cornerRadius: GalleryGridMetrics.mediaCorner))
     }
 }
 
@@ -139,6 +139,7 @@ struct AlbumCoverTile: View {
 
 enum GalleryGridMetrics {
     static let horizontalPadding: CGFloat = 12
+    static let mediaCorner: CGFloat = 13
     static let mediaSpacing: CGFloat = 6
     static let albumSpacing: CGFloat = 12
     static let albumCorner: CGFloat = 20

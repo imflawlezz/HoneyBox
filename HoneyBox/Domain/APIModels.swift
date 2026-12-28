@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // MARK: - Shared
 
@@ -14,9 +15,11 @@ nonisolated struct HealthResponse: Codable, Hashable, Sendable {
     var status: String
     var version: String
     var counts: LibraryCounts
+    var libraryId: UUID?
+    var capabilities: [String]?
 }
 
-struct HomeStats: Codable, Hashable, Sendable {
+nonisolated struct HomeStats: Codable, Hashable, Sendable {
     var authors: Int
     var albums: Int
     var media: Int
@@ -26,7 +29,7 @@ struct HomeStats: Codable, Hashable, Sendable {
     var favoriteMedia: Int
 }
 
-struct HomeResponse: Decodable, Hashable, Sendable {
+nonisolated struct HomeResponse: Decodable, Hashable, Sendable {
     var stats: HomeStats
     var recentAlbums: [AlbumCard]
     var favoriteAlbums: [AlbumCard]
@@ -74,7 +77,7 @@ struct HomeResponse: Decodable, Hashable, Sendable {
 
 // MARK: - Authors
 
-struct AuthorSource: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct AuthorSource: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var platform: String
     var handle: String
@@ -85,14 +88,14 @@ struct AuthorSource: Codable, Hashable, Identifiable, Sendable {
     var lastSyncedAt: String?
 }
 
-struct AuthorRef: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct AuthorRef: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var slug: String
     var name: String
     var avatarUrl: String?
 }
 
-struct AuthorSummary: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct AuthorSummary: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var slug: String
     var name: String
@@ -102,9 +105,10 @@ struct AuthorSummary: Codable, Hashable, Identifiable, Sendable {
     var mediaCount: Int?
     var latestReleaseDate: String?
     var sources: [AuthorSource]?
+    var previewThumbUrls: [String]?
 }
 
-struct AuthorDetail: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct AuthorDetail: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var slug: String
     var name: String
@@ -115,27 +119,29 @@ struct AuthorDetail: Codable, Hashable, Identifiable, Sendable {
     var latestReleaseDate: String?
     var sources: [AuthorSource]?
     var albums: [AlbumCard]
+    var previewThumbUrls: [String]?
 }
 
 // MARK: - Works / Characters
 
-struct WorkRef: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct WorkRef: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var slug: String
     var name: String
     var altNames: String?
 }
 
-struct WorkSummary: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct WorkSummary: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var slug: String
     var name: String
     var altNames: String?
     var characterCount: Int?
     var albumCount: Int?
+    var previewThumbUrls: [String]?
 }
 
-struct WorkDetail: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct WorkDetail: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var slug: String
     var name: String
@@ -144,18 +150,20 @@ struct WorkDetail: Codable, Hashable, Identifiable, Sendable {
     var albumCount: Int?
     var characters: [CharacterSummary]?
     var albums: [AlbumCard]?
+    var previewThumbUrls: [String]?
 }
 
-struct CharacterSummary: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct CharacterSummary: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var slug: String
     var name: String
     var altNames: String?
     var work: WorkRef?
     var albumCount: Int?
+    var previewThumbUrls: [String]?
 }
 
-struct CharacterDetail: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct CharacterDetail: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var slug: String
     var name: String
@@ -163,11 +171,12 @@ struct CharacterDetail: Codable, Hashable, Identifiable, Sendable {
     var work: WorkRef?
     var albumCount: Int?
     var albums: [AlbumCard]?
+    var previewThumbUrls: [String]?
 }
 
 // MARK: - Albums / Media
 
-struct AlbumCard: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct AlbumCard: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var authorId: Int?
     var folderName: String?
@@ -177,6 +186,8 @@ struct AlbumCard: Codable, Hashable, Identifiable, Sendable {
     var coverThumbUrl: String?
     var mediaCount: Int?
     var hasVideo: Bool?
+    var hasAnimatedImages: Bool?
+    var hasMotion: Bool?
     var sourcePlatform: String?
     var sourcePostId: String?
     var sourceUrl: String?
@@ -187,7 +198,14 @@ struct AlbumCard: Codable, Hashable, Identifiable, Sendable {
     var characters: [CharacterSummary]?
 }
 
-struct MediaItem: Codable, Hashable, Identifiable, Sendable {
+extension AlbumCard {
+    var motionStatus: Bool? {
+        if hasVideo == true || hasAnimatedImages == true { return true }
+        return hasMotion ?? (hasVideo == false ? hasAnimatedImages : nil)
+    }
+}
+
+nonisolated struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var filename: String?
     var kind: String?
@@ -200,15 +218,49 @@ struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     var isFavorite: Bool?
     var thumbUrl: String?
     var fileUrl: String?
+    var isAnimated: Bool?
+    var contentVersion: String?
+    var displayUrl: String?
+    var displayWidth: Int?
+    var displayHeight: Int?
+    var displaySizeBytes: Int?
+
+    // Keep prefetch and rendering on exactly the same resource and cache key.
+    var originalPath: String? { versioned(fileUrl) }
+    var thumbnailPath: String? { versioned(thumbUrl) }
+    var feedPath: String? {
+        guard !isVideo, isAnimated != true, let displayUrl, !displayUrl.isEmpty else { return originalPath }
+        return versioned(displayUrl)
+    }
+
+    private func versioned(_ path: String?) -> String? {
+        guard let path, let contentVersion, !contentVersion.isEmpty,
+              var parts = URLComponents(string: path), parts.host == nil,
+              parts.path.hasPrefix("/api/media/"),
+              parts.queryItems?.contains(where: { $0.name == "v" }) != true else { return path }
+        parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "v", value: contentVersion)]
+        return parts.string ?? path
+    }
 
     var isVideo: Bool {
-        if let kind, kind.lowercased() == "video" { return true }
-        if let mimeType, mimeType.lowercased().hasPrefix("video/") { return true }
+        let mime = mimeType?.lowercased() ?? ""
+        if kind?.lowercased() == "video" || mime.hasPrefix("video/") || mime.contains("mpegurl") { return true }
+        if mime.hasPrefix("image/") { return false }
+        // Older libraries can return a generic MIME type and an extensionless stream URL.
+        for path in [filename, fileUrl].compactMap({ $0 }) {
+            let ext = (URL(string: path)?.pathExtension ?? (path as NSString).pathExtension).lowercased()
+            guard !ext.isEmpty else { continue }
+            if ["m4v", "mp4", "mov", "mkv", "avi", "webm", "3gp", "m3u8"].contains(ext) { return true }
+            if let type = UTType(filenameExtension: ext) {
+                if type.conforms(to: .movie) { return true }
+                if type.conforms(to: .image) { return false }
+            }
+        }
         return false
     }
 }
 
-struct AlbumDetail: Codable, Hashable, Identifiable, Sendable {
+nonisolated struct AlbumDetail: Codable, Hashable, Identifiable, Sendable {
     var id: Int
     var authorId: Int?
     var folderName: String?
@@ -218,6 +270,8 @@ struct AlbumDetail: Codable, Hashable, Identifiable, Sendable {
     var coverThumbUrl: String?
     var mediaCount: Int?
     var hasVideo: Bool?
+    var hasAnimatedImages: Bool?
+    var hasMotion: Bool?
     var sourcePlatform: String?
     var sourcePostId: String?
     var sourceUrl: String?
@@ -229,34 +283,51 @@ struct AlbumDetail: Codable, Hashable, Identifiable, Sendable {
     var mediaItems: [MediaItem]
 }
 
-struct FeedResponse: Codable, Hashable, Sendable {
+nonisolated struct FeedResponse: Codable, Hashable, Sendable {
     var seed: Int
     var items: [AlbumDetail]
     var nextOffset: Int?
     var hasMore: Bool?
+    var nextCursor: String?
 }
 
-struct AlbumViewResponse: Codable, Hashable, Sendable {
+nonisolated struct CatalogFacets: Decodable, Sendable {
+    let years: [Int]
+}
+
+nonisolated struct CursorPage<Item: Decodable & Sendable>: Decodable, Sendable {
+    var items: [Item]
+    let nextCursor: String?
+    let hasMore: Bool
+    let facets: CatalogFacets?
+}
+
+nonisolated struct AlbumBatch: Decodable, Sendable {
+    let items: [AlbumDetail]
+    let missingIds: [Int]
+}
+
+nonisolated struct AlbumViewResponse: Codable, Hashable, Sendable {
     var albumId: Int
     var viewCount: Int
     var lastViewedAt: String?
 }
 
-struct AlbumFavoriteResponse: Codable, Hashable, Sendable {
+nonisolated struct AlbumFavoriteResponse: Codable, Hashable, Sendable {
     var albumId: Int
     var isFavorite: Bool
 }
 
-struct MediaFavoriteResponse: Codable, Hashable, Sendable {
+nonisolated struct MediaFavoriteResponse: Codable, Hashable, Sendable {
     var mediaId: Int
     var isFavorite: Bool
 }
 
-struct FavoriteToggleRequest: Codable, Hashable, Sendable {
+nonisolated struct FavoriteToggleRequest: Codable, Hashable, Sendable {
     var isFavorite: Bool?
 }
 
-struct SearchResponse: Codable, Hashable, Sendable {
+nonisolated struct SearchResponse: Codable, Hashable, Sendable {
     var query: String
     var authors: [AuthorSummary]
     var albums: [AlbumCard]

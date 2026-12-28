@@ -49,12 +49,12 @@ final class MediaReloadPulse: ObservableObject {
     }
 }
 
-/// Probes configured HoneyBase candidate URLs via `GET /api/health` and picks the first reachable one.
-/// Short timeouts favour LAN; Tailscale candidates are tried next when away from home.
+/// Resolves configured routes with /api/health and tracks the active library.
 @MainActor
 final class ServerConnectionManager: ObservableObject {
     @Published private(set) var state: ServerConnectionState = .offline
     @Published private(set) var isProbing = false
+    @Published private(set) var libraryRevision = 0
 
     let urlStore: ServerURLStore
 
@@ -64,6 +64,25 @@ final class ServerConnectionManager: ObservableObject {
     private var activeProbe: Task<Void, Never>?
     private var probingAddresses: [String] = []
     private var lastAPIResponse: Date?
+    private var lastConnectedBase: URL?
+    private var lastHealth: HealthResponse?
+
+    func supports(_ capability: String) -> Bool {
+        lastHealth?.capabilities?.contains(capability) == true
+    }
+
+    /// Canonical cache address only. External URLs and legacy servers keep their origin.
+    func cacheIdentity(for url: URL) -> URL {
+        guard let library = lastHealth?.libraryId, let base = lastConnectedBase,
+              url.scheme == base.scheme, url.host == base.host, url.port == base.port,
+              url.path.hasPrefix("/api/media/") || url.path.hasPrefix("/api/authors/"),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        parts.scheme = "honeybox"
+        parts.host = library.uuidString.lowercased()
+        parts.port = nil
+        return parts.url ?? url
+    }
+    private var addressChanges: AnyCancellable?
     private let lanTimeout: TimeInterval
     private let remoteTimeout: TimeInterval
     private let session: URLSession
@@ -86,6 +105,8 @@ final class ServerConnectionManager: ObservableObject {
             config.timeoutIntervalForResource = remoteTimeout
             self.session = URLSession(configuration: config)
         }
+        addressChanges = urlStore.$candidateURLs.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.resetConnection() }
         startPathMonitor()
     }
 
@@ -93,9 +114,21 @@ final class ServerConnectionManager: ObservableObject {
         pathMonitor.cancel()
     }
 
+    private func resetConnection() {
+        probeTask?.cancel()
+        activeProbe?.cancel()
+        activeProbe = nil
+        isProbing = false
+        lastConnectedBase = nil
+        lastHealth = nil
+        lastAPIResponse = nil
+        state = .offline
+        libraryRevision += 1
+    }
+
     func startPathMonitor() {
         pathMonitor.pathUpdateHandler = { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.scheduleProbe(reason: "network-change")
             }
         }
@@ -121,23 +154,24 @@ final class ServerConnectionManager: ObservableObject {
     func probeNow(reason: String = "manual", force: Bool = false) async -> ServerConnectionState {
         guard !Task.isCancelled else { return state }
         let candidates = urlStore.candidateURLs
-        if !force, let activeProbe, probingAddresses == candidates {
-            await activeProbe.value
-            return state
+        if force || probingAddresses != candidates || activeProbe == nil {
+            // Probes belong to the connection, independent of one screen's lifetime.
+            activeProbe?.cancel()
+            probingAddresses = candidates
+            isProbing = true
+            activeProbe = Task {
+                await self.checkServers(candidates)
+                guard !Task.isCancelled else { return }
+                self.activeProbe = nil
+                self.isProbing = false
+            }
         }
 
-        // The probe belongs to the connection, independent of any one screen's lifetime.
-        activeProbe?.cancel()
-        probingAddresses = candidates
-        isProbing = true
-        let probe = Task {
-            await self.checkServers(candidates)
-            guard !Task.isCancelled else { return }
-            self.activeProbe = nil
-            self.isProbing = false
+        // A path change can replace the launch probe. Wait for its successor
+        // instead of returning a transient nil base URL to the first screen.
+        while let activeProbe, !Task.isCancelled, probingAddresses == candidates {
+            await activeProbe.value
         }
-        activeProbe = probe
-        await probe.value
         return state
     }
 
@@ -190,6 +224,19 @@ final class ServerConnectionManager: ObservableObject {
                     timeout: Self.looksLikeLAN(base) ? lanTimeout : remoteTimeout
                 )
                 guard !Task.isCancelled, candidates == urlStore.candidateURLs else { return }
+                // A route may change without changing the library, or vice versa.
+                if let previous = lastConnectedBase {
+                    let sameLibrary: Bool
+                    if let id = health.libraryId {
+                        sameLibrary = lastHealth?.libraryId == id
+                    } else {
+                        sameLibrary = lastHealth?.libraryId == nil && previous == base
+                    }
+                    if !sameLibrary { libraryRevision += 1 }
+                    if !sameLibrary || previous != base { lastAPIResponse = nil }
+                }
+                lastConnectedBase = base
+                lastHealth = health
                 state = ServerConnectionState(
                     baseURL: base, mode: Self.inferMode(for: base), health: health,
                     lastError: nil, lastProbeAt: Date()
@@ -232,7 +279,7 @@ final class ServerConnectionManager: ObservableObject {
         return "\(host): \(error.localizedDescription) (\(scheme))"
     }
 
-    // MARK: - Pure helpers (testable)
+    // MARK: - URL handling
 
     /// Normalizes user-entered base URLs.
     /// - Preserves explicit `https://` and `http://` (never strips HTTPS or injects `:8420`).
@@ -253,7 +300,6 @@ final class ServerConnectionManager: ObservableObject {
         let scheme = (components.scheme ?? "http").lowercased()
         guard scheme == "http" || scheme == "https" else { return nil }
         components.scheme = scheme
-        // Strip trailing slash for stable joining; keep host/port/path as entered.
         let path = components.path
         if path.hasSuffix("/"), path != "/" {
             components.path = String(path.dropLast())
@@ -308,7 +354,8 @@ final class ServerConnectionManager: ObservableObject {
         return nil
     }
 
-    nonisolated static func probeHealth(
+    @concurrent
+    static func probeHealth(
         baseURL: URL,
         session: URLSession,
         timeout: TimeInterval
