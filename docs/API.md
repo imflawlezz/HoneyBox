@@ -1,6 +1,6 @@
 # HoneyBase HTTP API 1.1.0
 
-This guide describes the contract used by HoneyBox 2.0. For deployment and read-only checks, see [Run a library for HoneyBox](SELF_HOSTING.md).
+This guide describes the contract used by HoneyBox 2.0. The repository includes no server or installer. You can implement this API with any framework and storage system.
 
 The [OpenAPI 3.1 document](openapi.json) combines the server's `GET /openapi.json` export with typed admin responses, the required write header and binary media responses. It assigns distinct operation IDs to GET and HEAD so generators can handle both methods. All example IDs and names below are synthetic.
 
@@ -255,5 +255,3 @@ Admin writes may wait up to 60 seconds for the shared database lock. Use a reque
 | `416` | Check the requested byte range against the original file length. |
 | `422` | Check the body, query and cursor. `detail` can be a string or an array of validation messages. |
 | `503` | The write lock timed out. Retry after the scan or import finishes. |
-
-For indexing, metadata backfill and recovery procedures, see [server operations](SELF_HOSTING.md#operations-and-recovery).
