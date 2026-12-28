@@ -27,28 +27,42 @@ enum AlbumSortOption: String, CaseIterable, Identifiable {
     }
 }
 
-enum AlbumFilterOption: String, CaseIterable, Identifiable {
-    case all
-    case favorites
+struct AlbumFilterOption: Equatable {
+    enum Media: String { case any, photos, animated }
+    enum Views: String { case any, unseen, watched, frequent }
 
-    var id: String { rawValue }
+    var favoritesOnly = false
+    var media: Media = .any
+    var views: Views = .any
+    var year: String?
 
-    var title: String {
-        switch self {
-        case .all: return "All"
-        case .favorites: return "Favorites"
+    static let all = Self()
+    static let favorites = Self(favoritesOnly: true)
+
+    func matches(_ album: AlbumCard, motion: AlbumMotionIndex? = nil) -> Bool {
+        guard matchesMetadata(album) else { return false }
+        guard media != .any else { return true }
+        let animated = album.motionStatus ?? motion?[AlbumMotionKey(album)]
+        return album.mediaCount != 0 && animated == (media == .animated)
+    }
+
+    func candidates(in albums: [AlbumCard]) -> [AlbumMotionKey] {
+        guard media != .any else { return [] }
+        return albums.compactMap {
+            $0.motionStatus == nil && $0.mediaCount != 0 && matchesMetadata($0) ? AlbumMotionKey($0) : nil
         }
     }
 
-    var systemImage: String {
-        switch self {
-        case .all: return "square.grid.2x2"
-        case .favorites: return "heart.fill"
+    private func matchesMetadata(_ album: AlbumCard) -> Bool {
+        if favoritesOnly && album.isFavorite != true { return false }
+        if let year, album.releaseDate?.hasPrefix(year) != true { return false }
+        let count = album.viewCount ?? (album.lastViewedAt == nil ? 0 : 1)
+        switch views {
+        case .any: return true
+        case .unseen: return count == 0
+        case .watched: return count > 0
+        case .frequent: return count >= 5
         }
-    }
-
-    var filterIcon: String {
-        self == .favorites ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease"
     }
 }
 
@@ -80,15 +94,10 @@ enum LibraryBrowsing {
     static func sortedAlbums(
         _ albums: [AlbumCard],
         sort: AlbumSortOption,
-        filter: AlbumFilterOption
+        filter: AlbumFilterOption,
+        motion: AlbumMotionIndex? = nil
     ) -> [AlbumCard] {
-        let filtered: [AlbumCard]
-        switch filter {
-        case .all:
-            filtered = albums
-        case .favorites:
-            filtered = albums.filter { $0.isFavorite == true }
-        }
+        let filtered = filter == .all ? albums : albums.filter { filter.matches($0, motion: motion) }
 
         return filtered.sorted { lhs, rhs in
             switch sort {

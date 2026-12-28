@@ -255,7 +255,7 @@ struct AlbumDetailView: View {
             let loaded = try await env.api.album(id: albumId)
             album = loaded
             isFavorite = loaded.isFavorite ?? false
-            await env.recordAlbumViewOnce(albumId: albumId)
+            env.recordView(albumId)
         } catch {
             if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription

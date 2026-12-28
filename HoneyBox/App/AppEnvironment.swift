@@ -8,25 +8,38 @@ final class AppEnvironment: ObservableObject {
     let connection: ServerConnectionManager
     let api: HoneyBaseAPIClient
     let mediaCache: MediaCache
+    let motion = AlbumMotionIndex()
 
-    /// Album IDs already recorded as viewed this app session (feed debounce).
-    private var viewedAlbumIDsThisSession: Set<Int> = []
-    /// Survives Home reloads and navigation; replaced only by Shuffle.
+    @Published private var recentViews: [Int: AlbumViewResponse] = [:]
+    private var pendingViews = Set<Int>()
+    private var lastView: (id: Int, date: Date)?
+    // Home keeps the same random selection across visits.
     @Published private(set) var homeRandomAlbums: [AlbumCard] = []
+    private var albumFavorites: [Int: (value: Bool, observed: ContinuousClock.Instant)] = [:]
+    @Published private(set) var pendingFavorites = Set<Int>()
+    private var favoriteCatalog: (albums: [AlbumCard], savedAt: Date)?
     private var cancellables: Set<AnyCancellable> = []
 
-    init(
-        urlStore: ServerURLStore? = nil,
-        mediaCache: MediaCache = .shared
-    ) {
-        let store = urlStore ?? ServerURLStore()
-        self.urlStore = store
-        self.connection = ServerConnectionManager(urlStore: store)
-        self.api = HoneyBaseAPIClient(connection: self.connection)
+    init(connection: ServerConnectionManager, mediaCache: MediaCache = .shared) {
+        self.urlStore = connection.urlStore
+        self.connection = connection
+        self.api = HoneyBaseAPIClient(connection: connection)
         self.mediaCache = mediaCache
+        api.onFavoriteSnapshot = { [weak self] values, started in
+            self?.mergeFavorites(values, started: started)
+        }
 
-        // Nested ObservableObjects do not auto-invalidate views observing only `env`.
-        store.objectWillChange
+        api.onCompleteFavorites = { [weak self] ids, started in
+            guard let self else { return }
+            // Only a complete, unfiltered list can prove a favorite was removed elsewhere.
+            var removed: [Int: Bool] = [:]
+            for (id, state) in self.albumFavorites where state.value && !ids.contains(id) {
+                removed[id] = false
+            }
+            self.mergeFavorites(removed, started: started)
+        }
+
+        urlStore.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.objectWillChange.send()
@@ -44,7 +57,7 @@ final class AppEnvironment: ObservableObject {
     func bootstrap() async {
         await mediaCache.setConnection(connection)
         await mediaCache.setDiskLimitBytes(urlStore.diskCacheLimitBytes)
-        if !urlStore.needsServerSetup {
+        if !Task.isCancelled, !urlStore.needsServerSetup, connection.state.baseURL == nil {
             await connection.probeNow(reason: "launch")
         }
     }
@@ -64,14 +77,74 @@ final class AppEnvironment: ObservableObject {
         homeRandomAlbums = albums
     }
 
-    func recordAlbumViewOnce(albumId: Int) async {
-        guard !viewedAlbumIDsThisSession.contains(albumId) else { return }
-        viewedAlbumIDsThisSession.insert(albumId)
-        do {
-            _ = try await api.recordAlbumView(id: albumId)
-        } catch {
-            if TaskCancellation.isCancellation(error) { return }
-            viewedAlbumIDsThisSession.remove(albumId)
+    func isFavorite(_ album: AlbumDetail) -> Bool {
+        albumFavorites[album.id]?.value ?? album.isFavorite ?? false
+    }
+
+    func isFavorite(_ album: AlbumCard) -> Bool {
+        albumFavorites[album.id]?.value ?? album.isFavorite ?? false
+    }
+
+    func cachedFavorites(first: [AlbumCard], total: Int) -> [AlbumCard]? {
+        guard let catalog = favoriteCatalog, catalog.savedAt.timeIntervalSinceNow > -120,
+              catalog.albums.count == total,
+              catalog.albums.prefix(first.count).map(\.id) == first.map(\.id) else { return nil }
+        return first + catalog.albums.dropFirst(first.count)
+    }
+
+    func cacheFavorites(_ albums: [AlbumCard]?) {
+        favoriteCatalog = albums.map { ($0, Date()) }
+    }
+
+    func toggleFavorite(_ album: AlbumDetail) async throws {
+        guard pendingFavorites.insert(album.id).inserted else { return }
+        defer { pendingFavorites.remove(album.id) }
+        let result = try await api.toggleAlbumFavorite(id: album.id, isFavorite: !isFavorite(album))
+        favoriteCatalog = nil
+        albumFavorites[album.id] = (result.isFavorite, .now)
+    }
+
+    // A GET started before a completed local write must never roll that write back.
+    private func mergeFavorites(_ values: [Int: Bool], started: ContinuousClock.Instant) {
+        var changed = false
+        for (id, value) in values where !pendingFavorites.contains(id) {
+            if let previous = albumFavorites[id] {
+                guard previous.observed <= started else { continue }
+                if previous.value != value { changed = true }
+            }
+            albumFavorites[id] = (value, started)
+        }
+        if changed {
+            favoriteCatalog = nil
+            objectWillChange.send()
+        }
+    }
+
+    func updatedCard(_ album: AlbumCard) -> AlbumCard {
+        var card = album
+        card.isFavorite = isFavorite(album)
+        if let visit = recentViews[album.id], visit.viewCount >= (album.viewCount ?? 0) {
+            card.viewCount = visit.viewCount
+            card.lastViewedAt = visit.lastViewedAt
+        }
+        return card
+    }
+
+    // Opening the viewer and album from one feed post counts as one visit.
+    func recordView(_ id: Int) {
+        guard api.baseURL != nil else { return }
+        if let lastView, lastView.id == id, lastView.date.timeIntervalSinceNow > -30 { return }
+        guard pendingViews.insert(id).inserted else { return }
+        let started = Date()
+        lastView = (id, started)
+        Task {
+            defer { pendingViews.remove(id) }
+            do {
+                let visit = try await api.recordAlbumView(id: id)
+                recentViews[id] = visit
+            } catch {
+                if lastView?.date == started { lastView = nil }
+            }
         }
     }
 }
