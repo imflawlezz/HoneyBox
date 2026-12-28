@@ -15,6 +15,11 @@ final class AppEnvironment: ObservableObject {
     private var lastView: (id: Int, date: Date)?
     // Home keeps the same random selection across visits.
     @Published private(set) var homeRandomAlbums: [AlbumCard] = []
+    @Published private(set) var catalogRevision = 0
+    let admin: AdminStore
+    @Published var adminEnabled = UserDefaults.standard.bool(forKey: AppPreferences.adminEnabled) {
+        didSet { UserDefaults.standard.set(adminEnabled, forKey: AppPreferences.adminEnabled) }
+    }
     private var albumFavorites: [Int: (value: Bool, observed: ContinuousClock.Instant)] = [:]
     @Published private(set) var pendingFavorites = Set<Int>()
     private var favoriteCatalog: (albums: [AlbumCard], savedAt: Date)?
@@ -25,6 +30,8 @@ final class AppEnvironment: ObservableObject {
         self.connection = connection
         self.api = HoneyBaseAPIClient(connection: connection)
         self.mediaCache = mediaCache
+        admin = AdminStore(api: api)
+        admin.didChange = { [weak self] in self?.invalidateCatalog() }
         api.onFavoriteSnapshot = { [weak self] values, started in
             self?.mergeFavorites(values, started: started)
         }
@@ -71,6 +78,12 @@ final class AppEnvironment: ObservableObject {
     func seedHomeRandomAlbumsIfNeeded(_ albums: [AlbumCard]) {
         guard homeRandomAlbums.isEmpty, !albums.isEmpty else { return }
         homeRandomAlbums = albums
+    }
+
+    private func invalidateCatalog() {
+        homeRandomAlbums = admin.lastReloadRevision == admin.revision ? [] : admin.remainingAlbums(homeRandomAlbums)
+        favoriteCatalog = nil
+        catalogRevision = admin.revision
     }
 
     func replaceHomeRandomAlbums(_ albums: [AlbumCard]) {

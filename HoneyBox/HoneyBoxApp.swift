@@ -38,6 +38,7 @@ private struct LibraryRoot: View {
                 MainTabView(env: env)
             }
         }
+        .environment(env.admin)
         .task { await env.bootstrap() }
         .onChange(of: scenePhase) { _, phase in env.handleScenePhase(phase) }
     }

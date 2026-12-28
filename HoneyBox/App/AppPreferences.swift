@@ -12,6 +12,8 @@ enum AppPreferences {
     static let artistSort = "honeybox.library.artistSort"
     static let albumSort = "honeybox.library.albumSort"
     static let listMode = "honeybox.library.listMode"
+    static let adminEnabled = "honeybox.library.adminEnabled"
+    static let instantDelete = "honeybox.admin.instantDelete"
 }
 
 enum NextEdge: String, CaseIterable {

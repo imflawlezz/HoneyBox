@@ -27,6 +27,9 @@ final class HoneyBaseAPIClient {
     private let connection: ServerConnectionManager
     private let libraryRevision: Int
     private let session: URLSession
+    private lazy var adminSession = HoneyBoxURLSessionFactory.makeAPISession(
+        requestTimeout: 90, resourceTimeout: 120
+    )
     private var artistSummaries: [Int: AuthorSummary] = [:]
     var onFavoriteSnapshot: (([Int: Bool], ContinuousClock.Instant) -> Void)?
     var onCompleteFavorites: ((Set<Int>, ContinuousClock.Instant) -> Void)?
@@ -221,6 +224,39 @@ final class HoneyBaseAPIClient {
         try await get("api/characters/\(id)")
     }
 
+    // MARK: - Administration
+
+    func adminRead<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        guard UserDefaults.standard.bool(forKey: AppPreferences.adminEnabled) else { throw AdminError.disabled }
+        return try await get("api/admin/" + path, query: query)
+    }
+
+    func applyAdminChange(_ change: AdminChange) async throws -> AdminReceipt {
+        guard UserDefaults.standard.bool(forKey: AppPreferences.adminEnabled) else { throw AdminError.disabled }
+        let changeRequest = try change.request(using: encoder)
+        // Never replay a mutation on failover. The server might already have committed it.
+        let receipt: AdminReceipt = try await withTransportRetry(canReplay: false) {
+            // The mode can change while the initial connection probe is in flight.
+            guard UserDefaults.standard.bool(forKey: AppPreferences.adminEnabled) else { throw AdminError.disabled }
+            var request = URLRequest(url: try makeURL("api/admin/" + changeRequest.path))
+            request.httpMethod = changeRequest.method
+            request.timeoutInterval = 90
+            request.setValue("1", forHTTPHeaderField: "X-HoneyBase-Admin")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            if let body = changeRequest.body {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = body
+            }
+            return try await send(request, using: adminSession)
+        }
+        // Album PATCH returns the updated album instead of an acknowledgement.
+        if case .album(let id, _) = change {
+            guard receipt.id == id else { throw AdminError.invalidResponse }
+        } else if receipt.ok != true { throw AdminError.invalidResponse }
+        artistSummaries.removeAll()
+        return receipt
+    }
+
     // MARK: - HTTP
 
     private func makeURL(_ path: String, query: [URLQueryItem] = []) throws -> URL {
@@ -288,10 +324,10 @@ final class HoneyBaseAPIClient {
         }
     }
 
-    private func send<T: Decodable & Sendable>(_ request: URLRequest) async throws -> T {
+    private func send<T: Decodable & Sendable>(_ request: URLRequest, using transport: URLSession? = nil) async throws -> T {
         let server = baseURL
         let started = ContinuousClock.now
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await (transport ?? session).data(for: request)
         try checkLibrary()
         guard let http = response as? HTTPURLResponse else {
             throw HoneyBaseAPIError.httpStatus(-1, nil)
