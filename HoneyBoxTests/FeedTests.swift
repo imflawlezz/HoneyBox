@@ -3,19 +3,21 @@ import XCTest
 @testable import HoneyBox
 
 final class FeedTests: XCTestCase {
-    func testHashtagsPreserveOrderAndDeduplicateAfterRemovingPrefixes() {
+    func testHashtagsPreserveOrderAndDeduplicateByDestination() {
         let work = WorkRef(id: 1, slug: "blue", name: " #Blue Sky ")
         let characters = [
             CharacterSummary(id: 1, slug: "fox", name: "Fox", work: work),
             CharacterSummary(id: 2, slug: "owl", name: "##Owl", work: work),
-            CharacterSummary(id: 3, slug: "duplicate", name: "#Fox"),
+            CharacterSummary(id: 3, slug: "other-fox", name: "#Fox"),
+            CharacterSummary(id: 2, slug: "owl", name: "Owl", work: work),
             CharacterSummary(id: 4, slug: "empty", name: " #  "),
         ]
 
         XCTAssertEqual(FeedTag.tags(for: characters), [
-            FeedTag(title: "#Fox", destination: .character(1)),
+            FeedTag(title: "#Fox · Blue Sky", destination: .character(1)),
             FeedTag(title: "#Blue Sky", destination: .work(1)),
             FeedTag(title: "#Owl", destination: .character(2)),
+            FeedTag(title: "#Fox", destination: .character(3)),
         ])
     }
 

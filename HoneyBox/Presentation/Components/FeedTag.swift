@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shared by the feed and album pages. A character and its work can share a name.
+/// A character and its work can share a name, so deduplicate by destination.
 struct FeedTag: Identifiable, Equatable {
     enum Destination: Hashable {
         case character(Int)
@@ -21,7 +21,7 @@ struct FeedTag: Identifiable, Equatable {
 
     static func tags(for characters: [CharacterSummary]) -> [FeedTag] {
         var result: [FeedTag] = []
-        var characterNames = Set<String>()
+        var characterIDs = Set<Int>()
         var workIDs = Set<Int>()
 
         func normalized(_ name: String) -> String {
@@ -29,10 +29,17 @@ struct FeedTag: Identifiable, Equatable {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
+        var names: [String: Set<Int>] = [:]
+        for character in characters {
+            names[normalized(character.name), default: []].insert(character.id)
+        }
         for character in characters {
             let name = normalized(character.name)
-            if !name.isEmpty, characterNames.insert(name).inserted {
-                result.append(FeedTag(title: "#" + name, destination: .character(character.id)))
+            if !name.isEmpty, characterIDs.insert(character.id).inserted {
+                let ambiguous = (names[name]?.count ?? 0) > 1
+                let workName = character.work.map { normalized($0.name) } ?? ""
+                let suffix = ambiguous && !workName.isEmpty ? " · " + workName : ""
+                result.append(FeedTag(title: "#" + name + suffix, destination: .character(character.id)))
             }
             if let work = character.work {
                 let title = normalized(work.name)
