@@ -1,922 +1,5223 @@
 {
-    "openapi": "3.1.0",
-    "info": {
-        "title": "HoneyBase API",
-        "version": "1.0.0"
-    },
-    "paths": {
-        "/api/health": {
-            "get": {
-                "summary": "Get Health",
-                "operationId": "get_health_api_health_get",
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "additionalProperties": true,
-                                    "type": "object",
-                                    "title": "Response Get Health Api Health Get"
-                                }
-                            }
-                        }
-                    }
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HoneyBase API",
+    "description": "HoneyBase 1.1 HTTP API for HoneyBox. This reference supplements the server export with typed admin responses, required write headers and binary media responses.",
+    "version": "1.1.0"
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Get Health",
+        "operationId": "get_health_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
                 }
+              }
             }
-        },
-        "/api/home": {
-            "get": {
-                "summary": "Get Home",
-                "operationId": "get_home_api_home_get",
-                "parameters": [
-                    {
-                        "name": "recent_limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "maximum": 100,
-                            "minimum": 1,
-                            "default": 20,
-                            "title": "Recent Limit"
-                        }
-                    },
-                    {
-                        "name": "favorites_limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "maximum": 100,
-                            "minimum": 1,
-                            "default": 20,
-                            "title": "Favorites Limit"
-                        }
-                    },
-                    {
-                        "name": "recently_viewed_limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "maximum": 100,
-                            "minimum": 1,
-                            "default": 20,
-                            "title": "Recently Viewed Limit"
-                        }
-                    },
-                    {
-                        "name": "random_limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "maximum": 100,
-                            "minimum": 1,
-                            "default": 20,
-                            "title": "Random Limit"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Get Home Api Home Get",
-                                    "description": "Includes recent_albums, favorite_albums, recently_viewed_albums, random_albums, and authors."
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/albums/random": {
-            "get": {
-                "summary": "List Random Albums",
-                "operationId": "list_random_albums_api_albums_random_get",
-                "parameters": [
-                    {
-                        "name": "limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "maximum": 100,
-                            "minimum": 1,
-                            "default": 20,
-                            "title": "Limit"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "additionalProperties": true
-                                    },
-                                    "title": "Response List Random Albums Api Albums Random Get"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/authors": {
-            "get": {
-                "summary": "List Authors",
-                "operationId": "list_authors_api_authors_get",
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "items": {
-                                        "additionalProperties": true,
-                                        "type": "object"
-                                    },
-                                    "type": "array",
-                                    "title": "Response List Authors Api Authors Get"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/authors/{author_id}": {
-            "get": {
-                "summary": "Get Author",
-                "operationId": "get_author_api_authors__author_id__get",
-                "parameters": [
-                    {
-                        "name": "author_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Author Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Get Author Api Authors  Author Id  Get"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/authors/{author_id}/avatar": {
-            "get": {
-                "summary": "Get Author Avatar",
-                "operationId": "get_author_avatar_api_authors__author_id__avatar_get",
-                "parameters": [
-                    {
-                        "name": "author_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Author Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/albums/{album_id}": {
-            "get": {
-                "summary": "Get Album",
-                "operationId": "get_album_api_albums__album_id__get",
-                "parameters": [
-                    {
-                        "name": "album_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Album Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Get Album Api Albums  Album Id  Get"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/albums/{album_id}/view": {
-            "post": {
-                "summary": "Record Album View",
-                "operationId": "record_album_view_api_albums__album_id__view_post",
-                "parameters": [
-                    {
-                        "name": "album_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Album Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Record Album View Api Albums  Album Id  View Post"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/albums/{album_id}/favorite": {
-            "post": {
-                "summary": "Toggle Album Favorite",
-                "operationId": "toggle_album_favorite_api_albums__album_id__favorite_post",
-                "parameters": [
-                    {
-                        "name": "album_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Album Id"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "anyOf": [
-                                    {
-                                        "$ref": "#/components/schemas/FavoriteToggleRequest"
-                                    },
-                                    {
-                                        "type": "null"
-                                    }
-                                ],
-                                "title": "Payload"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Toggle Album Favorite Api Albums  Album Id  Favorite Post"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/media/{media_id}/favorite": {
-            "post": {
-                "summary": "Toggle Media Favorite",
-                "operationId": "toggle_media_favorite_api_media__media_id__favorite_post",
-                "parameters": [
-                    {
-                        "name": "media_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Media Id"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "anyOf": [
-                                    {
-                                        "$ref": "#/components/schemas/FavoriteToggleRequest"
-                                    },
-                                    {
-                                        "type": "null"
-                                    }
-                                ],
-                                "title": "Payload"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Toggle Media Favorite Api Media  Media Id  Favorite Post"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/feed": {
-            "get": {
-                "summary": "Get Feed",
-                "operationId": "get_feed_api_feed_get",
-                "parameters": [
-                    {
-                        "name": "limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "maximum": 50,
-                            "minimum": 1,
-                            "default": 20,
-                            "title": "Limit"
-                        }
-                    },
-                    {
-                        "name": "offset",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "default": 0,
-                            "title": "Offset"
-                        }
-                    },
-                    {
-                        "name": "seed",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "integer"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Seed"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Get Feed Api Feed Get"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/search": {
-            "get": {
-                "summary": "Search Library",
-                "operationId": "search_library_api_search_get",
-                "parameters": [
-                    {
-                        "name": "q",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "string",
-                            "minLength": 0,
-                            "maxLength": 200,
-                            "default": "",
-                            "title": "Q"
-                        }
-                    },
-                    {
-                        "name": "limit",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "type": "integer",
-                            "maximum": 100,
-                            "minimum": 1,
-                            "default": 20,
-                            "title": "Limit"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Search Library Api Search Get"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/works": {
-            "get": {
-                "summary": "List Works",
-                "operationId": "list_works_api_works_get",
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "items": {
-                                        "additionalProperties": true,
-                                        "type": "object"
-                                    },
-                                    "type": "array",
-                                    "title": "Response List Works Api Works Get"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/works/{work_id}": {
-            "get": {
-                "summary": "Get Work",
-                "operationId": "get_work_api_works__work_id__get",
-                "parameters": [
-                    {
-                        "name": "work_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Work Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Get Work Api Works  Work Id  Get"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/characters": {
-            "get": {
-                "summary": "List Characters",
-                "operationId": "list_characters_api_characters_get",
-                "parameters": [
-                    {
-                        "name": "work_id",
-                        "in": "query",
-                        "required": false,
-                        "schema": {
-                            "anyOf": [
-                                {
-                                    "type": "integer"
-                                },
-                                {
-                                    "type": "null"
-                                }
-                            ],
-                            "title": "Work Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "additionalProperties": true
-                                    },
-                                    "title": "Response List Characters Api Characters Get"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/characters/{character_id}": {
-            "get": {
-                "summary": "Get Character",
-                "operationId": "get_character_api_characters__character_id__get",
-                "parameters": [
-                    {
-                        "name": "character_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Character Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "additionalProperties": true,
-                                    "title": "Response Get Character Api Characters  Character Id  Get"
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/media/{media_id}/thumb": {
-            "get": {
-                "summary": "Get Media Thumb",
-                "operationId": "get_media_thumb_api_media__media_id__thumb_get",
-                "parameters": [
-                    {
-                        "name": "media_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Media Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/media/{media_id}/file": {
-            "head": {
-                "summary": "Get Media File",
-                "operationId": "get_media_file_api_media__media_id__file_head",
-                "parameters": [
-                    {
-                        "name": "media_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Media Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            "get": {
-                "summary": "Get Media File",
-                "operationId": "get_media_file_api_media__media_id__file_head",
-                "parameters": [
-                    {
-                        "name": "media_id",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "integer",
-                            "title": "Media Id"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Successful Response",
-                        "content": {
-                            "application/json": {
-                                "schema": {}
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Validation Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/HTTPValidationError"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+          }
         }
+      }
     },
-    "components": {
-        "schemas": {
-            "FavoriteToggleRequest": {
-                "properties": {
-                    "is_favorite": {
-                        "anyOf": [
-                            {
-                                "type": "boolean"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ],
-                        "title": "Is Favorite"
-                    }
-                },
-                "type": "object",
-                "title": "FavoriteToggleRequest"
-            },
-            "HTTPValidationError": {
-                "properties": {
-                    "detail": {
-                        "items": {
-                            "$ref": "#/components/schemas/ValidationError"
-                        },
-                        "type": "array",
-                        "title": "Detail"
-                    }
-                },
-                "type": "object",
-                "title": "HTTPValidationError"
-            },
-            "ValidationError": {
-                "properties": {
-                    "loc": {
-                        "items": {
-                            "anyOf": [
-                                {
-                                    "type": "string"
-                                },
-                                {
-                                    "type": "integer"
-                                }
-                            ]
-                        },
-                        "type": "array",
-                        "title": "Location"
-                    },
-                    "msg": {
-                        "type": "string",
-                        "title": "Message"
-                    },
-                    "type": {
-                        "type": "string",
-                        "title": "Error Type"
-                    },
-                    "input": {
-                        "title": "Input"
-                    },
-                    "ctx": {
-                        "type": "object",
-                        "title": "Context"
-                    }
-                },
-                "type": "object",
-                "required": [
-                    "loc",
-                    "msg",
-                    "type"
-                ],
-                "title": "ValidationError"
+    "/api/home": {
+      "get": {
+        "summary": "Get Home",
+        "operationId": "get_home_api_home_get",
+        "parameters": [
+          {
+            "name": "recent_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Recent Limit"
             }
+          },
+          {
+            "name": "favorites_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Favorites Limit"
+            }
+          },
+          {
+            "name": "recently_viewed_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Recently Viewed Limit"
+            }
+          },
+          {
+            "name": "random_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Random Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
         }
+      }
+    },
+    "/api/albums": {
+      "get": {
+        "summary": "List Albums",
+        "operationId": "list_albums_api_albums_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "author_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author Id"
+            }
+          },
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work Id"
+            }
+          },
+          {
+            "name": "character_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Character Id"
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favorite"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1900
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "name": "media",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "photos",
+                "animated"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Media"
+            }
+          },
+          {
+            "name": "views",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "unseen",
+                "watched",
+                "frequent"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Views"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "newest",
+                "oldest",
+                "title",
+                "most_viewed",
+                "last_viewed"
+              ],
+              "type": "string",
+              "default": "newest",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "media_items",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include"
+            }
+          },
+          {
+            "name": "include_facets",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Facets"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumsPageResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/albums/random": {
+      "get": {
+        "summary": "Get Random Albums",
+        "operationId": "get_random_albums_api_albums_random_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "exclude_ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exclude Ids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlbumCard"
+                  },
+                  "title": "Response Get Random Albums Api Albums Random Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/albums/batch": {
+      "get": {
+        "summary": "Get Albums Batch",
+        "operationId": "get_albums_batch_api_albums_batch_get",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated album IDs (max 20 unique IDs)",
+              "title": "Ids"
+            },
+            "description": "Comma-separated album IDs (max 20 unique IDs)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumsBatchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/albums/{album_id}": {
+      "get": {
+        "summary": "Get Album",
+        "operationId": "get_album_api_albums__album_id__get",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Album Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/authors": {
+      "get": {
+        "summary": "List Authors",
+        "operationId": "list_authors_api_authors_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuthorSummary"
+                  },
+                  "type": "array",
+                  "title": "Response List Authors Api Authors Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/authors/{author_id}": {
+      "get": {
+        "summary": "Get Author",
+        "operationId": "get_author_api_authors__author_id__get",
+        "parameters": [
+          {
+            "name": "author_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Author Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/authors/{author_id}/avatar": {
+      "get": {
+        "tags": [
+          "Client - Media"
+        ],
+        "operationId": "get_author_avatar_api_authors__author_id__avatar_get",
+        "summary": "Author avatar image (client endpoint, used by admin UI)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AuthorId"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Avatar image.",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/albums/{album_id}/view": {
+      "post": {
+        "summary": "Record Album View",
+        "operationId": "record_album_view_api_albums__album_id__view_post",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Album Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumViewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/albums/{album_id}/favorite": {
+      "post": {
+        "summary": "Toggle Album Favorite",
+        "operationId": "toggle_album_favorite_api_albums__album_id__favorite_post",
+        "parameters": [
+          {
+            "name": "album_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Album Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FavoriteToggleRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumFavoriteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/{media_id}/favorite": {
+      "post": {
+        "summary": "Toggle Media Favorite",
+        "operationId": "toggle_media_favorite_api_media__media_id__favorite_post",
+        "parameters": [
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FavoriteToggleRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaFavoriteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/feed": {
+      "get": {
+        "summary": "Get Feed",
+        "operationId": "get_feed_api_feed_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "seed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seed"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "author_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author Id"
+            }
+          },
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work Id"
+            }
+          },
+          {
+            "name": "character_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Character Id"
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favorite"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1900
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "name": "media",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "photos",
+                "animated"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Media"
+            }
+          },
+          {
+            "name": "views",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "unseen",
+                "watched",
+                "frequent"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Views"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Feed cursor expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/search": {
+      "get": {
+        "summary": "Search Library",
+        "operationId": "search_library_api_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/search/{scope}": {
+      "get": {
+        "summary": "Search Scoped",
+        "operationId": "search_scoped_api_search__scope__get",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "albums",
+                "authors",
+                "works",
+                "characters"
+              ],
+              "type": "string",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "author_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author Id"
+            }
+          },
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work Id"
+            }
+          },
+          {
+            "name": "character_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Character Id"
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favorite"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 2100,
+                  "minimum": 1900
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "name": "media",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "photos",
+                "animated"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Media"
+            }
+          },
+          {
+            "name": "views",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "unseen",
+                "watched",
+                "frequent"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Views"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "media_items",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopedSearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/works": {
+      "get": {
+        "summary": "List Works",
+        "operationId": "list_works_api_works_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkSummary"
+                  },
+                  "type": "array",
+                  "title": "Response List Works Api Works Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/works/{work_id}": {
+      "get": {
+        "summary": "Get Work",
+        "operationId": "get_work_api_works__work_id__get",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Work Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/characters": {
+      "get": {
+        "summary": "List Characters",
+        "operationId": "list_characters_api_characters_get",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CharacterSummary"
+                  },
+                  "title": "Response List Characters Api Characters Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/characters/{character_id}": {
+      "get": {
+        "summary": "Get Character",
+        "operationId": "get_character_api_characters__character_id__get",
+        "parameters": [
+          {
+            "name": "character_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Character Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/{media_id}/thumb": {
+      "head": {
+        "tags": [
+          "Client - Media"
+        ],
+        "operationId": "get_media_thumb_api_media__media_id__thumb_head",
+        "summary": "Thumbnail headers only",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MediaId"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Headers only."
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Client - Media"
+        ],
+        "operationId": "get_media_thumb_api_media__media_id__thumb_get",
+        "summary": "JPEG thumbnail (client endpoint, used by admin UI)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MediaId"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JPEG thumbnail.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "public, max-age=86400"
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched)."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/{media_id}/display": {
+      "head": {
+        "tags": [
+          "Client - Media"
+        ],
+        "operationId": "get_media_display_api_media__media_id__display_head",
+        "summary": "Display image headers only",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MediaId"
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "description": "content_version; when it matches, response is cached as immutable for one year.",
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Headers only."
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Client - Media"
+        ],
+        "operationId": "get_media_display_api_media__media_id__display_get",
+        "summary": "<=2048px display derivative for large static images (client endpoint)",
+        "description": "404 for videos, animated images, or when no derivative exists (then it may be queued for generation). Fall back to `/file`.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MediaId"
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "description": "content_version; when it matches, response is cached as immutable for one year.",
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Display image (JPEG or WebP).",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/{media_id}/file": {
+      "head": {
+        "tags": [
+          "Client - Media"
+        ],
+        "operationId": "get_media_file_api_media__media_id__file_head",
+        "summary": "Original file headers only",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MediaId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Headers only."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Client - Media"
+        ],
+        "operationId": "get_media_file_api_media__media_id__file_get",
+        "summary": "Original file with HTTP Range support (client endpoint, used by admin UI viewer)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MediaId"
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whole file.",
+            "headers": {
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial content."
+          },
+          "304": {
+            "description": "Not modified."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "416": {
+            "description": "Range not satisfiable."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/stats": {
+      "get": {
+        "tags": [
+          "Admin - Stats"
+        ],
+        "operationId": "admin_stats_api_admin_stats_get",
+        "summary": "Library counters",
+        "description": "Counts of authors, albums, untagged albums, media items, works and characters. No header required.",
+        "responses": {
+          "200": {
+            "description": "Counters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStats"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/authors": {
+      "get": {
+        "tags": [
+          "Admin - Authors"
+        ],
+        "operationId": "admin_authors_api_admin_authors_get",
+        "summary": "All authors with counts and profile links",
+        "description": "Returns a top-level JSON array, sorted by name (case-insensitive). No pagination.",
+        "responses": {
+          "200": {
+            "description": "Author list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminAuthor"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/authors/{author_id}/top-characters": {
+      "get": {
+        "tags": [
+          "Admin - Authors"
+        ],
+        "operationId": "admin_author_top_characters_api_admin_authors__author_id__top_characters_get",
+        "summary": "Most frequent character tags of one author",
+        "description": "Used by the tagger tab to suggest tags. Ordered by number of the author's albums carrying the tag (desc), then name.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AuthorId"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of characters to return.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 24
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Character list (may be empty).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuthorTopCharacter"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/admin/albums": {
+      "get": {
+        "tags": [
+          "Admin - Albums"
+        ],
+        "operationId": "admin_list_albums_api_admin_albums_get",
+        "summary": "Paged album list with filters",
+        "description": "Offset pagination (`page`/`page_size`). Filters are combined with AND.\n`q` matches album title, folder name or author name as a substring (LIKE %q%), or the album in the FTS index\n(prefix match on tokens). `untagged=true` returns only albums that have no character tags (tagger queue).\n",
+        "parameters": [
+          {
+            "name": "author_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "work_id",
+            "in": "query",
+            "required": false,
+            "description": "Albums tagged with any character of this work.",
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "character_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": ""
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "Unknown value -> 422 with detail \"sort must be one of newest, oldest, title, media_desc, media_asc\".",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest",
+                "title",
+                "media_desc",
+                "media_asc"
+              ],
+              "default": "newest"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "Admin UI uses 60 (albums tab) and 50 (tagger tab).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 60
+            }
+          },
+          {
+            "name": "untagged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of albums.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAlbumPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/admin/albums/{album_id}": {
+      "get": {
+        "tags": [
+          "Admin - Albums"
+        ],
+        "operationId": "admin_get_album_api_admin_albums__album_id__get",
+        "summary": "Album detail with all media items and tags",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlbumId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Album detail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAlbumDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Admin - Albums"
+        ],
+        "operationId": "admin_patch_album_api_admin_albums__album_id__patch",
+        "summary": "Edit album title, release date and/or cover",
+        "description": "Partial update; only fields present in the body are applied.\n* `title`: trimmed; empty/null -> 422 `Title cannot be empty`.\n* `release_date` (alias `published_at`, used only if `release_date` is absent): `null` or \"\" clears the date;\n  otherwise the first 10 characters must match `YYYY-MM-DD`, else 422 `Date must be YYYY-MM-DD`.\n  The album folder on disk is not renamed.\n* `cover_media_id`: must be a media item of this album, else 422 `Cover media does not belong to this album`.\n  `null` is ignored (the cover cannot be cleared through this field).\nReturns the full updated album detail.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlbumId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated album detail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAlbumDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin - Albums"
+        ],
+        "operationId": "admin_delete_album_api_admin_albums__album_id__delete",
+        "summary": "Delete an album with all its files (irreversible)",
+        "description": "Deletes the album row, its media rows and tag links. After commit removes from disk the media files,\nthumbnails, display derivatives and the album folder (if it holds no other non-hidden files).\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlbumId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumDeleteResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/api/admin/tags": {
+      "get": {
+        "tags": [
+          "Admin - Tags"
+        ],
+        "operationId": "admin_tags_api_admin_tags_get",
+        "summary": "All works and characters with usage counts",
+        "description": "Works sorted by name, characters sorted by name (case-insensitive). No pagination.",
+        "responses": {
+          "200": {
+            "description": "Tag catalogue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTags"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/media/{media_id}": {
+      "delete": {
+        "tags": [
+          "Admin - Media"
+        ],
+        "operationId": "admin_delete_media_api_admin_media__media_id__delete",
+        "summary": "Delete one media item (page/file) (irreversible)",
+        "description": "Removes the media row and, after commit, its file and thumbnail from disk (display derivatives are removed\nimmediately, even before commit). The album's `media_count` is recomputed; if the deleted item was the cover,\nthe first remaining item becomes the cover. If the album becomes empty it is deleted too\n(`album_deleted: true`, `deleted_album_ids` contains it).\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/MediaId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDeleteResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/api/admin/media/batch-delete": {
+      "post": {
+        "tags": [
+          "Admin - Media"
+        ],
+        "operationId": "admin_batch_delete_media_api_admin_media_batch_delete_post",
+        "summary": "Delete several media items at once (irreversible)",
+        "description": "Same rules as deleting one item, applied to all ids in one transaction. Duplicate ids are ignored.\nIds that do not exist are reported in `missing_media_ids` and do not fail the request, unless **none** of the ids\nexist (then 404 `Media item not found`). Empty `ids` -> 422 `No media ids given`.\nItems may belong to different albums; each affected album is refreshed, and albums left empty are deleted.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchDelete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaDeleteResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/api/admin/albums/{album_id}/characters": {
+      "put": {
+        "tags": [
+          "Admin - Tags"
+        ],
+        "operationId": "admin_put_album_characters_api_admin_albums__album_id__characters_put",
+        "summary": "Replace the album's character tags",
+        "description": "**Replace semantics**: the album's tag set becomes exactly `character_ids` plus the characters resolved/created from\n`new` (alias `new_characters`; both lists are processed). To add one tag, send all current ids plus the new one;\nto remove a tag, send the remaining ids. Sending empty lists removes all tags.\nEach entry in `new` needs `character_name` (alias `name`) and either `work_id` or `work_name`;\nworks/characters are matched case-insensitively (or by slug) and created if missing.\nUnknown id in `character_ids` -> 404 `Character {id} not found`. Missing name -> 422 `character_name is required`;\nmissing work -> 422 `work_name or work_id is required for a new character`.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AlbumId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumCharactersPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resulting tag set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlbumCharactersResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/api/admin/works/{work_id}": {
+      "patch": {
+        "tags": [
+          "Admin - Tags"
+        ],
+        "operationId": "admin_patch_work_api_admin_works__work_id__patch",
+        "summary": "Rename a work and/or set its alternative names",
+        "description": "`name` trimmed, empty -> 422. `alt_names` is a free-form string (comma-separated by convention). `work_id` in the body is ignored for works. The slug is not changed.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePayload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPatchResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin - Tags"
+        ],
+        "operationId": "admin_delete_work_api_admin_works__work_id__delete",
+        "summary": "Delete a work together with its characters",
+        "description": "Deletes the work, all its characters, and removes those tags from albums. Albums and files are kept.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDeleteResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/api/admin/works/merge": {
+      "post": {
+        "tags": [
+          "Admin - Tags"
+        ],
+        "operationId": "admin_merge_works_api_admin_works_merge_post",
+        "summary": "Merge one work into another",
+        "description": "Characters of `source_id` are moved to `target_id`; a source character whose name equals (case-insensitive) a\ncharacter of the target is merged into it. The source name and alt names are appended to the target's alt names.\nThe source work is deleted. `source_id == target_id` -> 422 `Cannot merge a work into itself`.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergePayload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkMergeResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/api/admin/characters/{character_id}": {
+      "patch": {
+        "tags": [
+          "Admin - Tags"
+        ],
+        "operationId": "admin_patch_character_api_admin_characters__character_id__patch",
+        "summary": "Rename a character, set alt names and/or move it to another work",
+        "description": "`name` trimmed, empty -> 422. `work_id` moves the character to that work (404 if the work does not exist). The slug is not changed.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CharacterId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePayload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterPatchResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin - Tags"
+        ],
+        "operationId": "admin_delete_character_api_admin_characters__character_id__delete",
+        "summary": "Delete a character tag",
+        "description": "Deletes the character and removes the tag from all albums. Albums and files are kept.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CharacterId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterDeleteResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/api/admin/characters/merge": {
+      "post": {
+        "tags": [
+          "Admin - Tags"
+        ],
+        "operationId": "admin_merge_characters_api_admin_characters_merge_post",
+        "summary": "Merge one character into another",
+        "description": "Albums tagged with `source_id` get `target_id`; the source name and alt names are appended to the target's alt names;\nthe source character is deleted. Works may differ. `source_id == target_id` -> 422 `Cannot merge a character into itself`.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergePayload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterMergeResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
+    },
+    "/api/admin/authors/{author_id}": {
+      "patch": {
+        "tags": [
+          "Admin - Authors"
+        ],
+        "operationId": "admin_patch_author_api_admin_authors__author_id__patch",
+        "summary": "Edit author name, bio and profile links",
+        "description": "Partial update. Only fields present in the JSON body are changed.\n* `name`: trimmed; empty -> 422 `Name cannot be empty`. The author `slug` (and folder on disk) is **not** changed.\n* `bio`: trimmed; may be empty.\n* `links`: when present, this is the **full desired list** of links (replace semantics):\n  - an item with an `id` that belongs to this author updates that link;\n  - an item without `id` (or with an unknown `id`) is matched by (`platform`, `url`) or inserted;\n  - existing links not kept by any item are **deleted**;\n  - items with an empty `url` are skipped (so an existing link sent with empty url is deleted);\n  - `platform` defaults to `web` when empty; `sync_enabled` is preserved and cannot be changed here.\nDoes not return the updated author; reload `GET /api/admin/authors`.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AuthorId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorPatchResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin - Authors"
+        ],
+        "operationId": "admin_delete_author_api_admin_authors__author_id__delete",
+        "summary": "Delete an author with all albums and files (irreversible)",
+        "description": "Deletes the author, all of the author's albums, their media rows and tag links, and the author's profile links.\nAfter commit, removes from disk: every media file, thumbnail and display derivative of those albums, the whole\nauthor folder `media/<author_slug>/` (recursively), and the avatar file (unless another author references the same avatar).\nThe admin UI asks for a double confirmation (second step requires typing the author name); the API itself has no confirmation step.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AuthorId"
+          },
+          {
+            "$ref": "#/components/parameters/AdminHeaderParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorDeleteResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          }
+        }
+      }
     }
+  },
+  "components": {
+    "schemas": {
+      "AlbumCard": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "author_id": {
+            "type": "integer",
+            "title": "Author Id"
+          },
+          "folder_name": {
+            "type": "string",
+            "title": "Folder Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "release_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Date"
+          },
+          "cover_media_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Media Id"
+          },
+          "cover_thumb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Thumb Url"
+          },
+          "media_count": {
+            "type": "integer",
+            "title": "Media Count"
+          },
+          "has_video": {
+            "type": "boolean",
+            "title": "Has Video"
+          },
+          "has_animated_images": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Animated Images"
+          },
+          "has_motion": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Motion"
+          },
+          "source_platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Platform"
+          },
+          "source_post_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Post Id"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "title": "Is Favorite"
+          },
+          "view_count": {
+            "type": "integer",
+            "title": "View Count"
+          },
+          "last_viewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Viewed At"
+          },
+          "author": {
+            "$ref": "#/components/schemas/AuthorRef"
+          },
+          "characters": {
+            "items": {
+              "$ref": "#/components/schemas/CharacterTag"
+            },
+            "type": "array",
+            "title": "Characters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "author_id",
+          "folder_name",
+          "title",
+          "media_count",
+          "has_video",
+          "is_favorite",
+          "view_count",
+          "author"
+        ],
+        "title": "AlbumCard"
+      },
+      "AlbumCharactersPut": {
+        "type": "object",
+        "properties": {
+          "character_ids": {
+            "type": "array",
+            "default": [],
+            "items": {
+              "type": "integer"
+            }
+          },
+          "new": {
+            "type": "array",
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NewCharacter"
+            }
+          },
+          "new_characters": {
+            "type": "array",
+            "default": [],
+            "description": "Alias of new; both are processed.",
+            "items": {
+              "$ref": "#/components/schemas/NewCharacter"
+            }
+          }
+        }
+      },
+      "AlbumDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "author_id": {
+            "type": "integer",
+            "title": "Author Id"
+          },
+          "folder_name": {
+            "type": "string",
+            "title": "Folder Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "release_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Date"
+          },
+          "cover_media_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Media Id"
+          },
+          "cover_thumb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Thumb Url"
+          },
+          "media_count": {
+            "type": "integer",
+            "title": "Media Count"
+          },
+          "has_video": {
+            "type": "boolean",
+            "title": "Has Video"
+          },
+          "has_animated_images": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Animated Images"
+          },
+          "has_motion": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Motion"
+          },
+          "source_platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Platform"
+          },
+          "source_post_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Post Id"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "title": "Is Favorite"
+          },
+          "view_count": {
+            "type": "integer",
+            "title": "View Count"
+          },
+          "last_viewed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Viewed At"
+          },
+          "author": {
+            "$ref": "#/components/schemas/AuthorRef"
+          },
+          "characters": {
+            "items": {
+              "$ref": "#/components/schemas/CharacterTag"
+            },
+            "type": "array",
+            "title": "Characters"
+          },
+          "media_items": {
+            "items": {
+              "$ref": "#/components/schemas/MediaItem"
+            },
+            "type": "array",
+            "title": "Media Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "author_id",
+          "folder_name",
+          "title",
+          "media_count",
+          "has_video",
+          "is_favorite",
+          "view_count",
+          "author"
+        ],
+        "title": "AlbumDetail"
+      },
+      "AlbumFavoriteResponse": {
+        "properties": {
+          "album_id": {
+            "type": "integer",
+            "title": "Album Id"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "title": "Is Favorite"
+          }
+        },
+        "type": "object",
+        "required": [
+          "album_id",
+          "is_favorite"
+        ],
+        "title": "AlbumFavoriteResponse"
+      },
+      "AlbumPatch": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YYYY-MM-DD",
+            "or null/\"\" to clear.": null
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Alias of release_date",
+            "used only if release_date is absent.": null
+          },
+          "cover_media_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Media id of this album; null is ignored."
+          }
+        }
+      },
+      "AlbumViewResponse": {
+        "properties": {
+          "album_id": {
+            "type": "integer",
+            "title": "Album Id"
+          },
+          "view_count": {
+            "type": "integer",
+            "title": "View Count"
+          },
+          "last_viewed_at": {
+            "type": "string",
+            "title": "Last Viewed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "album_id",
+          "view_count",
+          "last_viewed_at"
+        ],
+        "title": "AlbumViewResponse"
+      },
+      "AlbumsBatchResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumDetail"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "missing_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Missing Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AlbumsBatchResponse"
+      },
+      "AlbumsPageResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AlbumDetail"
+                },
+                {
+                  "$ref": "#/components/schemas/AlbumCard"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "facets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogFacets"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "AlbumsPageResponse"
+      },
+      "AuthorDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio",
+            "default": ""
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "album_count": {
+            "type": "integer",
+            "title": "Album Count"
+          },
+          "media_count": {
+            "type": "integer",
+            "title": "Media Count"
+          },
+          "latest_release_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Release Date"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorSource"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "preview_thumb_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preview Thumb Urls"
+          },
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumCard"
+            },
+            "type": "array",
+            "title": "Albums"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "album_count",
+          "media_count"
+        ],
+        "title": "AuthorDetail"
+      },
+      "AuthorPatch": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "links": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Full desired list of links (replace semantics). Omit to leave links unchanged.",
+            "items": {
+              "$ref": "#/components/schemas/LinkPayload"
+            }
+          }
+        }
+      },
+      "AuthorRef": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "title": "AuthorRef"
+      },
+      "AuthorSource": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "handle": {
+            "type": "string",
+            "title": "Handle",
+            "default": ""
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "is_avatar_source": {
+            "type": "boolean",
+            "title": "Is Avatar Source"
+          },
+          "sync_enabled": {
+            "type": "boolean",
+            "title": "Sync Enabled"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "platform",
+          "url",
+          "is_avatar_source",
+          "sync_enabled"
+        ],
+        "title": "AuthorSource"
+      },
+      "AuthorSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio",
+            "default": ""
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "album_count": {
+            "type": "integer",
+            "title": "Album Count"
+          },
+          "media_count": {
+            "type": "integer",
+            "title": "Media Count"
+          },
+          "latest_release_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Release Date"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorSource"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "preview_thumb_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preview Thumb Urls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "album_count",
+          "media_count"
+        ],
+        "title": "AuthorSummary"
+      },
+      "BatchDelete": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "CatalogFacets": {
+        "properties": {
+          "years": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Years"
+          }
+        },
+        "type": "object",
+        "title": "CatalogFacets"
+      },
+      "CharacterBrief": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "alt_names": {
+            "type": "string",
+            "title": "Alt Names",
+            "default": ""
+          },
+          "album_count": {
+            "type": "integer",
+            "title": "Album Count"
+          },
+          "preview_thumb_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preview Thumb Urls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "album_count"
+        ],
+        "title": "CharacterBrief"
+      },
+      "CharacterDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "alt_names": {
+            "type": "string",
+            "title": "Alt Names",
+            "default": ""
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkRef"
+          },
+          "preview_thumb_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preview Thumb Urls"
+          },
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumCard"
+            },
+            "type": "array",
+            "title": "Albums"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "work"
+        ],
+        "title": "CharacterDetail"
+      },
+      "CharacterSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "alt_names": {
+            "type": "string",
+            "title": "Alt Names",
+            "default": ""
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkRef"
+          },
+          "album_count": {
+            "type": "integer",
+            "title": "Album Count"
+          },
+          "preview_thumb_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preview Thumb Urls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "work",
+          "album_count"
+        ],
+        "title": "CharacterSummary"
+      },
+      "CharacterTag": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "alt_names": {
+            "type": "string",
+            "title": "Alt Names",
+            "default": ""
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkRef"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "work"
+        ],
+        "title": "CharacterTag"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse"
+      },
+      "FavoriteToggleRequest": {
+        "properties": {
+          "is_favorite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Favorite"
+          }
+        },
+        "type": "object",
+        "title": "FavoriteToggleRequest"
+      },
+      "FeedResponse": {
+        "properties": {
+          "seed": {
+            "type": "integer",
+            "title": "Seed"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumDetail"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_offset": {
+            "type": "integer",
+            "title": "Next Offset"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seed",
+          "items",
+          "next_offset",
+          "has_more"
+        ],
+        "title": "FeedResponse"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "ok"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "library_id": {
+            "type": "string",
+            "title": "Library Id"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Capabilities"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/LibraryCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "library_id",
+          "capabilities",
+          "counts"
+        ],
+        "title": "HealthResponse"
+      },
+      "HomeResponse": {
+        "properties": {
+          "stats": {
+            "$ref": "#/components/schemas/HomeStats"
+          },
+          "recent_albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumCard"
+            },
+            "type": "array",
+            "title": "Recent Albums"
+          },
+          "favorite_albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumCard"
+            },
+            "type": "array",
+            "title": "Favorite Albums"
+          },
+          "recently_viewed_albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumCard"
+            },
+            "type": "array",
+            "title": "Recently Viewed Albums"
+          },
+          "random_albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumCard"
+            },
+            "type": "array",
+            "title": "Random Albums"
+          },
+          "authors": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorSummary"
+            },
+            "type": "array",
+            "title": "Authors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stats",
+          "recent_albums",
+          "favorite_albums",
+          "recently_viewed_albums",
+          "random_albums",
+          "authors"
+        ],
+        "title": "HomeResponse"
+      },
+      "HomeStats": {
+        "properties": {
+          "authors": {
+            "type": "integer",
+            "title": "Authors"
+          },
+          "albums": {
+            "type": "integer",
+            "title": "Albums"
+          },
+          "media": {
+            "type": "integer",
+            "title": "Media"
+          },
+          "works": {
+            "type": "integer",
+            "title": "Works"
+          },
+          "characters": {
+            "type": "integer",
+            "title": "Characters"
+          },
+          "favorite_albums": {
+            "type": "integer",
+            "title": "Favorite Albums"
+          },
+          "favorite_media": {
+            "type": "integer",
+            "title": "Favorite Media"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authors",
+          "albums",
+          "media",
+          "works",
+          "characters",
+          "favorite_albums",
+          "favorite_media"
+        ],
+        "title": "HomeStats"
+      },
+      "LibraryCounts": {
+        "properties": {
+          "authors": {
+            "type": "integer",
+            "title": "Authors"
+          },
+          "albums": {
+            "type": "integer",
+            "title": "Albums"
+          },
+          "media": {
+            "type": "integer",
+            "title": "Media"
+          },
+          "works": {
+            "type": "integer",
+            "title": "Works"
+          },
+          "characters": {
+            "type": "integer",
+            "title": "Characters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authors",
+          "albums",
+          "media",
+          "works",
+          "characters"
+        ],
+        "title": "LibraryCounts"
+      },
+      "LinkPayload": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Existing link id to update."
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Defaults to \"web\" when empty."
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "Empty url -> the item is skipped."
+          }
+        }
+      },
+      "MediaFavoriteResponse": {
+        "properties": {
+          "media_id": {
+            "type": "integer",
+            "title": "Media Id"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "title": "Is Favorite"
+          }
+        },
+        "type": "object",
+        "required": [
+          "media_id",
+          "is_favorite"
+        ],
+        "title": "MediaFavoriteResponse"
+      },
+      "MediaItem": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video"
+            ],
+            "title": "Kind"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "title": "Is Favorite"
+          },
+          "is_animated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Animated"
+          },
+          "content_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Version"
+          },
+          "thumb_url": {
+            "type": "string",
+            "title": "Thumb Url"
+          },
+          "file_url": {
+            "type": "string",
+            "title": "File Url"
+          },
+          "display_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Url"
+          },
+          "display_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Width"
+          },
+          "display_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Height"
+          },
+          "display_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "filename",
+          "kind",
+          "mime_type",
+          "sort_order",
+          "is_favorite",
+          "thumb_url",
+          "file_url"
+        ],
+        "title": "MediaItem"
+      },
+      "MergePayload": {
+        "type": "object",
+        "required": [
+          "source_id",
+          "target_id"
+        ],
+        "properties": {
+          "source_id": {
+            "type": "integer",
+            "description": "Merged away and deleted."
+          },
+          "target_id": {
+            "type": "integer",
+            "description": "Kept."
+          }
+        }
+      },
+      "NewCharacter": {
+        "type": "object",
+        "properties": {
+          "character_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Alias of character_name."
+          },
+          "work_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "work_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Takes precedence over work_name."
+          }
+        }
+      },
+      "RenamePayload": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "alt_names": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "work_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Characters only; ignored for works."
+          }
+        }
+      },
+      "ScopedSearchResponse": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "albums",
+              "authors",
+              "works",
+              "characters"
+            ],
+            "title": "Scope"
+          },
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AlbumDetail"
+                },
+                {
+                  "$ref": "#/components/schemas/AlbumCard"
+                },
+                {
+                  "$ref": "#/components/schemas/AuthorSummary"
+                },
+                {
+                  "$ref": "#/components/schemas/WorkSummary"
+                },
+                {
+                  "$ref": "#/components/schemas/CharacterSummary"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query",
+          "scope",
+          "items",
+          "has_more"
+        ],
+        "title": "ScopedSearchResponse"
+      },
+      "SearchResponse": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "authors": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorSummary"
+            },
+            "type": "array",
+            "title": "Authors"
+          },
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumCard"
+            },
+            "type": "array",
+            "title": "Albums"
+          },
+          "characters": {
+            "items": {
+              "$ref": "#/components/schemas/CharacterSummary"
+            },
+            "type": "array",
+            "title": "Characters"
+          },
+          "works": {
+            "items": {
+              "$ref": "#/components/schemas/WorkSummary"
+            },
+            "type": "array",
+            "title": "Works"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query",
+          "authors",
+          "albums",
+          "characters",
+          "works"
+        ],
+        "title": "SearchResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "WorkDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "alt_names": {
+            "type": "string",
+            "title": "Alt Names",
+            "default": ""
+          },
+          "preview_thumb_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preview Thumb Urls"
+          },
+          "characters": {
+            "items": {
+              "$ref": "#/components/schemas/CharacterBrief"
+            },
+            "type": "array",
+            "title": "Characters"
+          },
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumCard"
+            },
+            "type": "array",
+            "title": "Albums"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "title": "WorkDetail"
+      },
+      "WorkRef": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "alt_names": {
+            "type": "string",
+            "title": "Alt Names",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "title": "WorkRef"
+      },
+      "WorkSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "alt_names": {
+            "type": "string",
+            "title": "Alt Names",
+            "default": ""
+          },
+          "character_count": {
+            "type": "integer",
+            "title": "Character Count"
+          },
+          "album_count": {
+            "type": "integer",
+            "title": "Album Count"
+          },
+          "preview_thumb_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Preview Thumb Urls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "character_count",
+          "album_count"
+        ],
+        "title": "WorkSummary"
+      },
+      "AdminStats": {
+        "type": "object",
+        "required": [
+          "authors",
+          "albums",
+          "untagged_albums",
+          "media",
+          "works",
+          "characters"
+        ],
+        "properties": {
+          "authors": {
+            "type": "integer"
+          },
+          "albums": {
+            "type": "integer"
+          },
+          "untagged_albums": {
+            "type": "integer",
+            "description": "Albums with no character tags."
+          },
+          "media": {
+            "type": "integer"
+          },
+          "works": {
+            "type": "integer"
+          },
+          "characters": {
+            "type": "integer"
+          }
+        }
+      },
+      "AuthorLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "platform",
+          "handle",
+          "url",
+          "sync_enabled"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "sync_enabled": {
+            "type": "boolean",
+            "description": "Read-only here; not changeable via the admin API."
+          }
+        }
+      },
+      "AdminAuthor": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "bio",
+          "avatar_url",
+          "album_count",
+          "untagged_count",
+          "media_count",
+          "latest_release_date",
+          "links"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "bio": {
+            "type": "string"
+          },
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Relative URL /api/authors/{id}/avatar, or null if no avatar file."
+          },
+          "album_count": {
+            "type": "integer"
+          },
+          "untagged_count": {
+            "type": "integer"
+          },
+          "media_count": {
+            "type": "integer"
+          },
+          "latest_release_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuthorLink"
+            }
+          }
+        }
+      },
+      "AuthorTopCharacter": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "work_id",
+          "work_name",
+          "author_album_count"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "integer"
+          },
+          "work_name": {
+            "type": "string"
+          },
+          "author_album_count": {
+            "type": "integer"
+          }
+        }
+      },
+      "AuthorPatchResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "author_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "author_id": {
+            "type": "integer"
+          }
+        }
+      },
+      "AuthorDeleteResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "author_id",
+          "albums_deleted",
+          "media_deleted",
+          "files_removed"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "author_id": {
+            "type": "integer"
+          },
+          "albums_deleted": {
+            "type": "integer"
+          },
+          "media_deleted": {
+            "type": "integer"
+          },
+          "files_removed": {
+            "type": "integer"
+          },
+          "file_errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Present only if some files could not be removed after commit."
+          }
+        }
+      },
+      "AdminTag": {
+        "type": "object",
+        "description": "Character tag attached to an album.",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "work_id",
+          "work_name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "integer"
+          },
+          "work_name": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminAlbumCard": {
+        "type": "object",
+        "required": [
+          "id",
+          "author_id",
+          "author_name",
+          "author_slug",
+          "folder_name",
+          "title",
+          "release_date",
+          "cover_media_id",
+          "cover_thumb_url",
+          "media_count",
+          "actual_media_count",
+          "has_video",
+          "source_platform",
+          "source_url",
+          "is_favorite",
+          "characters"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "author_id": {
+            "type": "integer"
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "author_slug": {
+            "type": "string"
+          },
+          "folder_name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "release_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "cover_media_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cover_thumb_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "media_count": {
+            "type": "integer",
+            "description": "Stored counter on the album row."
+          },
+          "actual_media_count": {
+            "type": "integer",
+            "description": "COUNT(*) of media rows."
+          },
+          "has_video": {
+            "type": "boolean"
+          },
+          "source_platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_favorite": {
+            "type": "boolean"
+          },
+          "characters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminTag"
+            }
+          }
+        }
+      },
+      "AdminMediaItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "filename",
+          "kind",
+          "media_type",
+          "mime_type",
+          "width",
+          "height",
+          "duration_sec",
+          "size_bytes",
+          "sort_order",
+          "is_favorite",
+          "is_cover",
+          "has_thumb",
+          "thumb_url",
+          "file_url"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video"
+            ]
+          },
+          "media_type": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video"
+            ],
+            "description": "Same value as kind."
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "duration_sec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "size_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sort_order": {
+            "type": "integer",
+            "description": "1-based order inside the album."
+          },
+          "is_favorite": {
+            "type": "boolean"
+          },
+          "is_cover": {
+            "type": "boolean"
+          },
+          "has_thumb": {
+            "type": "boolean"
+          },
+          "thumb_url": {
+            "type": "string"
+          },
+          "file_url": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminAlbumDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AdminAlbumCard"
+          },
+          {
+            "type": "object",
+            "required": [
+              "media_items"
+            ],
+            "properties": {
+              "media_items": {
+                "type": "array",
+                "description": "Ordered by sort_order, then id.",
+                "items": {
+                  "$ref": "#/components/schemas/AdminMediaItem"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "AdminAlbumPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "pages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminAlbumCard"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "pages": {
+            "type": "integer",
+            "description": "At least 1."
+          }
+        }
+      },
+      "AlbumDeleteResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "album_id",
+          "deleted",
+          "media_deleted",
+          "files_removed"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "album_id": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "media_deleted": {
+            "type": "integer"
+          },
+          "files_removed": {
+            "type": "integer"
+          },
+          "file_errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UpdatedAlbum": {
+        "type": "object",
+        "required": [
+          "album_id",
+          "media_count",
+          "cover_media_id"
+        ],
+        "properties": {
+          "album_id": {
+            "type": "integer"
+          },
+          "media_count": {
+            "type": "integer"
+          },
+          "cover_media_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "MediaDeleteResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "deleted_media_ids",
+          "missing_media_ids",
+          "deleted_album_ids",
+          "album_deleted",
+          "albums",
+          "files_removed"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "deleted_media_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "missing_media_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "deleted_album_ids": {
+            "type": "array",
+            "description": "Albums removed because they became empty.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "album_deleted": {
+            "type": "boolean",
+            "description": "True if any album was removed."
+          },
+          "albums": {
+            "type": "array",
+            "description": "Affected albums that still exist, with refreshed counters/cover.",
+            "items": {
+              "$ref": "#/components/schemas/UpdatedAlbum"
+            }
+          },
+          "files_removed": {
+            "type": "integer"
+          },
+          "file_errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AlbumCharactersResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "album_id",
+          "characters",
+          "created_character_ids"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "album_id": {
+            "type": "integer"
+          },
+          "characters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminTag"
+            }
+          },
+          "created_character_ids": {
+            "type": "array",
+            "description": "Ids resolved from \"new\" (includes existing characters that were matched, not only newly inserted ones).",
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "AdminWork": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "alt_names",
+          "character_count",
+          "album_count"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "alt_names": {
+            "type": "string"
+          },
+          "character_count": {
+            "type": "integer"
+          },
+          "album_count": {
+            "type": "integer"
+          }
+        }
+      },
+      "AdminCharacter": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "alt_names",
+          "work_id",
+          "work_name",
+          "album_count"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "alt_names": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "integer"
+          },
+          "work_name": {
+            "type": "string"
+          },
+          "album_count": {
+            "type": "integer"
+          }
+        }
+      },
+      "AdminTags": {
+        "type": "object",
+        "required": [
+          "works",
+          "characters"
+        ],
+        "properties": {
+          "works": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminWork"
+            }
+          },
+          "characters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminCharacter"
+            }
+          }
+        }
+      },
+      "WorkPatchResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "work_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "work_id": {
+            "type": "integer"
+          }
+        }
+      },
+      "WorkDeleteResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "work_id",
+          "characters_deleted",
+          "albums_affected"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "work_id": {
+            "type": "integer"
+          },
+          "characters_deleted": {
+            "type": "integer"
+          },
+          "albums_affected": {
+            "type": "integer",
+            "description": "Distinct albums that had at least one of the deleted characters."
+          }
+        }
+      },
+      "WorkMergeResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "target_id",
+          "characters_moved",
+          "characters_merged"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "target_id": {
+            "type": "integer"
+          },
+          "characters_moved": {
+            "type": "integer"
+          },
+          "characters_merged": {
+            "type": "integer"
+          }
+        }
+      },
+      "CharacterPatchResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "character_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "character_id": {
+            "type": "integer"
+          }
+        }
+      },
+      "CharacterDeleteResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "character_id",
+          "albums_affected"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "character_id": {
+            "type": "integer"
+          },
+          "albums_affected": {
+            "type": "integer"
+          }
+        }
+      },
+      "CharacterMergeResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "target_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "target_id": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "parameters": {
+      "AdminHeaderParam": {
+        "name": "X-HoneyBase-Admin",
+        "in": "header",
+        "required": true,
+        "description": "Must be `1`; otherwise 403 \"Missing X-HoneyBase-Admin header\".",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "1"
+          ]
+        }
+      },
+      "AuthorId": {
+        "name": "author_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "AlbumId": {
+        "name": "album_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "MediaId": {
+        "name": "media_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "WorkId": {
+        "name": "work_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "CharacterId": {
+        "name": "character_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "IfNoneMatch": {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "Forbidden": {
+        "description": "Missing or wrong `X-HoneyBase-Admin` header.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Entity not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Invalid path/query/body (FastAPI validation, `detail` is an array) or a domain validation error (`detail` is a string).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                },
+                {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Busy": {
+        "description": "Could not acquire the exclusive DB write lock within 60 seconds (another scan/import/admin write holds /tmp/honeybase-db.lock). Retry later.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      }
+    }
+  }
 }
