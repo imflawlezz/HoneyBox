@@ -5,7 +5,7 @@ struct AuthorsListView: View {
     @State private var authors: [AuthorSummary] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
-    @State private var sortOption: AuthorSortOption = .name
+    @AppStorage(AppPreferences.artistSort) private var sortOption: AuthorSortOption = .name
     @State private var artwork: [Int: [String]] = [:]
     @State private var generation = 0
 
@@ -18,12 +18,12 @@ struct AuthorsListView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
                 ForEach(Array(displayed.enumerated()), id: \.element.id) { index, author in
                     NavigationLink {
-                        AuthorDetailView(env: env, authorId: author.id)
+                        AuthorDetailView(env: env, authorId: author.id, summary: author)
                     } label: {
                         ArtistCard(
                             author: author,
                             avatar: env.api.absoluteURL(for: author.avatarUrl),
-                            covers: (artwork[author.id] ?? []).compactMap { env.api.absoluteURL(for: $0) },
+                            covers: (author.previewThumbUrls ?? artwork[author.id] ?? []).compactMap { env.api.absoluteURL(for: $0) },
                             mirrored: !index.isMultiple(of: 2)
                         )
                     }
@@ -58,7 +58,7 @@ struct AuthorsListView: View {
     }
 
     private func loadArtwork(for author: AuthorSummary) async {
-        guard author.albumCount != 0, artwork[author.id] == nil else { return }
+        guard author.previewThumbUrls == nil, author.albumCount != 0, artwork[author.id] == nil else { return }
         // Skip cards passing through the viewport during a fast scroll.
         do {
             try await Task.sleep(for: .milliseconds(120))

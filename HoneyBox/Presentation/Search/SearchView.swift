@@ -21,7 +21,10 @@ private enum SearchScope: String, CaseIterable {
 struct SearchView: View {
     @ObservedObject var env: AppEnvironment
     @State private var query = ""
+    @State private var albumFilter: AlbumFilterOption = .all
     @State private var scope: SearchScope = .all
+    @State private var albumPages = AlbumPages()
+    @State private var searchYears: [Int]?
     @State private var browse: SearchResponse?
     @State private var results: SearchResponse?
     @State private var errorMessage: String?
@@ -31,16 +34,26 @@ struct SearchView: View {
         let term: String
         let retry: Int
         let offline: Bool
+        let scoped: Bool
     }
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scoped = scope == .albums && term.isEmpty
+            ? env.api.supports("albums_catalog")
+            : scope != .all && !term.isEmpty && env.api.supports("scoped_search")
         let data = term.isEmpty ? browse : (results?.query == term ? results : nil)
         VStack(spacing: 0) {
             SearchFilters(selection: $scope)
-            if let data {
+            if scoped {
+                if env.connection.state.isConfirmedOffline {
+                    EmptyStateView(title: "You’re offline", message: "Search will resume when you reconnect.", systemImage: "wifi.slash")
+                } else {
+                    scopedResults(term)
+                }
+            } else if let data {
                 if scope.count(in: data) > 0 {
-                    SearchContent(env: env, data: data, scope: $scope)
+                    SearchContent(env: env, data: data, scope: $scope, albumFilter: albumFilter)
                         .id(scope)
                         .refreshable { await load(term, refresh: true) }
                 } else {
@@ -70,11 +83,50 @@ struct SearchView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Search")
-        .toolbar { ConnectionToolbar(connection: env.connection) }
+        .toolbar {
+            ConnectionToolbar(connection: env.connection)
+            if scope == .albums && scoped {
+                AlbumFilterToolbar(filter: $albumFilter, albums: albumPages.items,
+                                   facetYears: term.isEmpty ? albumPages.years : searchYears)
+            } else if scope == .albums, let data, !data.albums.isEmpty {
+                AlbumFilterToolbar(filter: $albumFilter, albums: data.albums)
+            }
+        }
         .searchable(text: $query)
         .autocorrectionDisabled()
-        .task(id: Request(term: term, retry: retry, offline: env.connection.state.isConfirmedOffline)) {
+        .task(id: Request(term: term, retry: retry, offline: env.connection.state.isConfirmedOffline, scoped: scoped)) {
+            guard !scoped else { return }
             if data == nil && !env.connection.state.isConfirmedOffline { await load(term) }
+        }
+    }
+
+    @ViewBuilder
+    private func scopedResults(_ term: String) -> some View {
+        switch scope {
+        case .albums:
+            GeometryReader { geo in
+                ScrollView {
+                    AlbumBrowserSection(env: env, albums: [], width: geo.size.width, filter: albumFilter,
+                                        source: term.isEmpty ? .library : .search(term), pages: albumPages)
+                        .padding(.top, 6)
+                        .id(ObjectIdentifier(albumPages))
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { albumPages = AlbumPages() }
+            }
+            .task(id: term.isEmpty) {
+                guard !term.isEmpty, searchYears == nil, env.api.supports("albums_facets") else { return }
+                // Scoped search has no facets. Offer years from the full library.
+                searchYears = try? await env.api.catalog(AlbumQuery(), cursor: nil, limit: 1).facets?.years
+            }
+        case .artists:
+            ScopedResults(env: env, scope: $scope, term: term, endpoint: "authors", field: \.authors)
+        case .works:
+            ScopedResults(env: env, scope: $scope, term: term, endpoint: "works", field: \.works)
+        case .characters:
+            ScopedResults(env: env, scope: $scope, term: term, endpoint: "characters", field: \.characters)
+        case .all:
+            EmptyView()
         }
     }
 
@@ -156,10 +208,56 @@ private struct SearchFilters: View {
     }
 }
 
+private struct ScopedResults<Item: Identifiable & Decodable & Sendable>: View where Item.ID == Int {
+    @ObservedObject var env: AppEnvironment
+    @Binding var scope: SearchScope
+    let term: String
+    let endpoint: String
+    let field: WritableKeyPath<SearchResponse, [Item]>
+    @State private var pages = CursorList<Item, String>()
+
+    var body: some View {
+        Group {
+            if pages.query != term || (pages.loading && pages.items.isEmpty) {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if pages.items.isEmpty && pages.error != nil {
+                Button("Try Again") { Task { await load(refresh: true) } }
+                    .buttonStyle(.glass)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if pages.items.isEmpty {
+                ContentUnavailableView.search(text: term)
+            } else {
+                SearchContent(env: env, data: response, scope: $scope, albumFilter: .all,
+                              footer: PageFooter(next: pages.next, error: pages.error) {
+                                  await load(more: pages.next != nil, refresh: true)
+                              })
+                    .id(term)
+                    .refreshable { await load(refresh: true) }
+            }
+        }
+        .task(id: term) { await load() }
+    }
+
+    private var response: SearchResponse {
+        var data = SearchResponse(query: term, authors: [], albums: [], characters: [], works: [])
+        data[keyPath: field] = pages.items
+        return data
+    }
+
+    private func load(more: Bool = false, refresh: Bool = false) async {
+        await pages.load(term, more: more, refresh: refresh) { cursor in
+            if !refresh && !more { try await Task.sleep(for: .milliseconds(250)) }
+            return try await env.api.scopedSearch(scope: endpoint, term: term, cursor: cursor)
+        }
+    }
+}
+
 private struct SearchContent: View {
     @ObservedObject var env: AppEnvironment
     let data: SearchResponse
     @Binding var scope: SearchScope
+    let albumFilter: AlbumFilterOption
+    var footer: PageFooter? = nil
 
     private var exploring: Bool { data.query.isEmpty && scope == .all }
 
@@ -176,7 +274,9 @@ private struct SearchContent: View {
                             artists
                         }
                     }
-                    if !exploring && includes(.albums) {
+                    if scope == .albums {
+                        AlbumBrowserSection(env: env, albums: data.albums, width: geo.size.width, filter: albumFilter)
+                    } else if !exploring && includes(.albums) {
                         section(.albums) {
                             let limit = max(2, Int(geo.size.width / 180)) * 2
                             AlbumGrid(env: env, albums: visible(data.albums, limit: limit), width: geo.size.width)
@@ -189,9 +289,9 @@ private struct SearchContent: View {
                             LazyVGrid(columns: columns, spacing: 12) {
                                 ForEach(visible(data.works, limit: count * 2)) { work in
                                     NavigationLink {
-                                        WorkDetailView(env: env, workId: work.id)
+                                        WorkDetailView(env: env, workId: work.id, summary: work)
                                     } label: {
-                                        SearchWorkCard(work: work, cover: env.api.absoluteURL(for: artwork.works[work.id]))
+                                        SearchWorkCard(work: work, cover: env.api.absoluteURL(for: work.previewThumbUrls?.first ?? artwork.works[work.id]))
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -204,6 +304,7 @@ private struct SearchContent: View {
                             characters(artwork)
                         }
                     }
+                    footer
                 }
                 .padding(.top, 6)
                 .padding(.bottom, 24)
@@ -228,7 +329,7 @@ private struct SearchContent: View {
                 Text(category.rawValue)
                     .font(.system(.title2, design: .rounded, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
-                Text(category.count(in: data).formatted())
+                Text(category.count(in: data).formatted() + (footer?.next != nil ? "+" : ""))
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
@@ -260,7 +361,7 @@ private struct SearchContent: View {
                 LazyHStack(alignment: .top, spacing: 10) {
                     ForEach(data.authors) { artist in
                         NavigationLink {
-                            AuthorDetailView(env: env, authorId: artist.id)
+                            AuthorDetailView(env: env, authorId: artist.id, summary: artist)
                         } label: {
                             VStack(spacing: 7) {
                                 avatar(artist, size: 66)
@@ -280,7 +381,7 @@ private struct SearchContent: View {
             LazyVStack(spacing: 8) {
                 ForEach(data.authors) { artist in
                     NavigationLink {
-                        AuthorDetailView(env: env, authorId: artist.id)
+                        AuthorDetailView(env: env, authorId: artist.id, summary: artist)
                     } label: {
                         resultRow(name: artist.name) {
                             avatar(artist, size: 52)
@@ -303,12 +404,12 @@ private struct SearchContent: View {
         LazyVStack(spacing: 8) {
             ForEach(visible(data.characters, limit: 4)) { character in
                 NavigationLink {
-                    CharacterDetailView(env: env, characterId: character.id)
+                    CharacterDetailView(env: env, characterId: character.id, summary: character)
                 } label: {
                     resultRow(name: character.name) {
                         CharacterPortrait(
                             id: character.id, name: character.name,
-                            url: env.api.absoluteURL(for: artwork.characters[character.id]), size: 52
+                            url: env.api.absoluteURL(for: character.previewThumbUrls?.first ?? artwork.characters[character.id]), size: 52
                         )
                     } subtitle: {
                         if let work = character.work {

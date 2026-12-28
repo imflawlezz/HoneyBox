@@ -10,9 +10,12 @@ extension CharacterDetail: CatalogDetail {}
 
 struct CatalogDetailPage<Detail: CatalogDetail, Header: View>: View {
     @ObservedObject var env: AppEnvironment
+    let source: AlbumQuery.Source
+    var initial: Detail? = nil
     let fetch: () async throws -> Detail
     @ViewBuilder let header: (Detail, CGFloat) -> Header
 
+    @State private var pages = AlbumPages()
     @State private var detail: Detail?
     @State private var filter: AlbumFilterOption = .all
     @State private var headerVisible = true
@@ -27,8 +30,9 @@ struct CatalogDetailPage<Detail: CatalogDetail, Header: View>: View {
                         header(detail, geo.size.width)
                             .onScrollVisibilityChange(threshold: 0.15) { headerVisible = $0 }
                         AlbumBrowserSection(
-                            env: env, albums: detail.albums ?? [], width: geo.size.width, filter: filter
+                            env: env, albums: detail.albums ?? [], width: geo.size.width, filter: filter, source: source, pages: pages
                         )
+                        .id(ObjectIdentifier(pages))
                     }
                     .padding(.top, 8)
                 }
@@ -39,21 +43,11 @@ struct CatalogDetailPage<Detail: CatalogDetail, Header: View>: View {
         .navigationTitle(headerVisible ? "" : detail?.name ?? "")
         .toolbar {
             ConnectionToolbar(connection: env.connection)
-            AlbumFilterToolbar(filter: $filter)
+            AlbumFilterToolbar(filter: $filter, albums: detail?.albums ?? [], facetYears: pages.years)
         }
         .overlay {
             if detail == nil {
-                if let error {
-                    ContentUnavailableView {
-                        Label("Couldn’t load page", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text(error)
-                    } actions: {
-                        Button("Try Again") { retry += 1 }
-                    }
-                } else {
-                    ProgressView()
-                }
+                DetailPlaceholder(offline: env.connection.state.isConfirmedOffline, error: error) { retry += 1 }
             }
         }
         .alert("Couldn’t refresh", isPresented: Binding(
@@ -64,9 +58,14 @@ struct CatalogDetailPage<Detail: CatalogDetail, Header: View>: View {
         } message: { Text(error ?? "") }
         .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)") {
             guard !env.connection.state.isConfirmedOffline else { return }
-            if detail == nil { await load() }
+            if detail == nil {
+                if let initial { detail = initial } else { await load() }
+            }
         }
-        .refreshable { await load() }
+        .refreshable {
+            await load()
+            pages = AlbumPages()
+        }
     }
 
     private func load() async {

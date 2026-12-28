@@ -45,7 +45,7 @@ enum HomeAlbumSection: String {
     // /api/home stops at 100 and has no offset. Keep its order, then fill in
     // the rest from the complete author catalogs, four requests at a time.
     func remainingAlbums(
-        after first: [AlbumCard], authors: [AuthorSummary],
+        after first: [AlbumCard], authors: [AuthorSummary], total: Int,
         load: @escaping @MainActor @Sendable (Int) async throws -> AuthorDetail
     ) async throws -> [AlbumCard] {
         let included = Dictionary(grouping: first, by: { $0.authorId ?? $0.author?.id })
@@ -69,6 +69,10 @@ enum HomeAlbumSection: String {
                     if album.author == nil { album.author = ref }
                     rest.append(album)
                 }
+                if self == .favorites && seen.count >= total {
+                    group.cancelAll()
+                    break
+                }
                 if let next = pending.next() {
                     group.addTask { try await load(next.id) }
                 }
@@ -91,30 +95,92 @@ struct HomeAlbumsView: View {
     @State private var albums: [AlbumCard]?
     @State private var isLoading = false
     @State private var loadedAll = false
+    @State private var deferredFavorites: HomeResponse?
+    @State private var expandFavorites = false
     @State private var errorMessage: String?
-    @State private var listMode = false
+    @AppStorage(AppPreferences.listMode) private var listMode = false
     @State private var headerVisible = true
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var items: [AlbumCard] { albums ?? preview }
+    @State private var filter: AlbumFilterOption = .all
+    @State private var pages = AlbumPages()
+
+    private var catalog: AlbumQuery? {
+        guard env.api.supports("albums_catalog") else { return nil }
+        switch section {
+        case .latest: return AlbumQuery(filter: filter)
+        case .favorites: return AlbumQuery(source: .favorites, filter: filter)
+        case .lastWatched: return AlbumQuery(source: .history, filter: filter)
+        case .random: return nil
+        }
+    }
+
+    private struct LoadKey: Equatable {
+        let catalog: AlbumQuery?
+        let offline: Bool
+        let expand: Bool
+    }
+
+    private func loadPage(_ query: AlbumQuery, more: Bool = false, refresh: Bool = false) async {
+        await pages.load(query, more: more, refresh: refresh) { cursor in
+            try await env.api.catalog(query, cursor: cursor)
+        }
+    }
+
+    private var loadedCards: [AlbumCard] {
+        let current: [AlbumCard]
+        if let catalog {
+            current = pages.query == catalog ? pages.items : []
+        } else {
+            current = albums ?? preview
+        }
+        let cards = current.map(env.updatedCard)
+        switch section {
+        case .favorites: return cards.filter { $0.isFavorite == true }
+        case .lastWatched:
+            // Reflect confirmed visits without discarding the user's loaded pages or cursor.
+            return cards.sorted { ($0.lastViewedAt ?? "") > ($1.lastViewedAt ?? "") }
+        default: return cards
+        }
+    }
 
     var body: some View {
+        let collection = loadedCards
+        let items = filter == .all ? collection : collection.filter { filter.matches($0, motion: env.motion) }
+        let keys = catalog != nil || env.api.supports("animation_metadata") || filter.media == .any ? [] : filter.candidates(in: collection)
+        let checking = keys.contains { env.motion[$0] == nil }
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 16) {
+                    if checking { AlbumMotionScan(env: env, keys: keys) }
                     if !items.isEmpty {
-                        collectionHeader(width: geo.size.width)
+                        collectionHeader(items, width: geo.size.width)
                             .onScrollVisibilityChange { headerVisible = $0 }
-                        if let errorMessage { retryRow(errorMessage) }
+                        if let errorMessage, !expandFavorites { retryRow(errorMessage) }
                         if listMode {
-                            albumList
+                            albumList(items)
                         } else {
                             AlbumGrid(env: env, albums: items, width: geo.size.width)
+                        }
+                        if expandFavorites {
+                            if isLoading { ProgressView() }
+                            if let errorMessage { retryRow(errorMessage) }
+                        }
+                    }
+                    if let catalog, pages.query == catalog, pages.next != nil || !items.isEmpty {
+                        PageFooter(next: pages.next, error: pages.error) {
+                            await loadPage(catalog, more: pages.next != nil, refresh: true)
                         }
                     }
                 }
                 .padding(.top, 8)
                 .padding(.bottom, 24)
+            }
+            .onScrollGeometryChange(for: Bool.self) { scroll in
+                deferredFavorites != nil &&
+                    scroll.visibleRect.maxY + scroll.containerSize.height * 2 >= scroll.contentSize.height
+            } action: { _, nearEnd in
+                if nearEnd { expandFavorites = true }
             }
         }
         .background(Color(.systemGroupedBackground))
@@ -122,7 +188,9 @@ struct HomeAlbumsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ConnectionToolbar(connection: env.connection)
-            if !items.isEmpty {
+            if !collection.isEmpty || filter != .all {
+                AlbumFilterToolbar(filter: $filter, albums: collection, showFavorites: section != .favorites,
+                                   facetYears: pages.years)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         listMode.toggle()
@@ -135,13 +203,20 @@ struct HomeAlbumsView: View {
             }
         }
         .overlay {
-            if items.isEmpty {
-                if isLoading {
+            if items.isEmpty && !checking && pages.next == nil {
+                if isLoading || pages.loading || pages.query != catalog {
                     ProgressView()
                 } else if env.connection.state.isConfirmedOffline {
                     EmptyStateView(title: "Collection unavailable", message: "Your albums will appear when the server reconnects.")
-                } else if let errorMessage {
-                    retryRow(errorMessage)
+                } else if let message = pages.error ?? errorMessage {
+                    retryRow(message)
+                } else if filter != .all {
+                    ContentUnavailableView {
+                        Label("No matching albums", systemImage: "line.3.horizontal.decrease")
+                    } actions: {
+                        Button("Reset Filters") { filter = .all }
+                            .buttonStyle(.glass)
+                    }
                 } else if section == .favorites {
                     EmptyStateView(title: "No Favorites", message: "Tap the heart on an album to save it here.", systemImage: "heart")
                 } else if section == .lastWatched {
@@ -151,14 +226,18 @@ struct HomeAlbumsView: View {
                 }
             }
         }
-        .task(id: env.connection.state.isConfirmedOffline) {
+        .task(id: LoadKey(catalog: catalog, offline: env.connection.state.isConfirmedOffline, expand: expandFavorites)) {
             guard !env.connection.state.isConfirmedOffline else { return }
+            if section == .random, albums != nil { return }
             await load()
+        }
+        .onChange(of: filter) {
+            if deferredFavorites != nil { expandFavorites = true }
         }
         .refreshable { await load(refresh: true) }
     }
 
-    private func collectionHeader(width: CGFloat) -> some View {
+    private func collectionHeader(_ items: [AlbumCard], width: CGFloat) -> some View {
         let covers = Array(items.artworkPaths.prefix(3))
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
@@ -173,8 +252,9 @@ struct HomeAlbumsView: View {
                     .minimumScaleFactor(0.8)
                     .accessibilityAddTraits(.isHeader)
                 HStack(spacing: 8) {
-                    Text(items.count == 1 ? "1 album" : "\(items.count.formatted()) albums")
-                    if isLoading { ProgressView().controlSize(.mini) }
+                    let count = filter == .all ? deferredFavorites?.stats.favoriteAlbums ?? items.count : items.count
+                    Text(pages.next != nil ? "\(count.formatted())+ albums" : (count == 1 ? "1 album" : "\(count.formatted()) albums"))
+                    if isLoading || pages.loading { ProgressView().controlSize(.mini) }
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -197,7 +277,7 @@ struct HomeAlbumsView: View {
         .padding(.horizontal, GalleryGridMetrics.horizontalPadding)
     }
 
-    private var albumList: some View {
+    private func albumList(_ items: [AlbumCard]) -> some View {
         LazyVStack(spacing: 9) {
             ForEach(items) { album in
                 NavigationLink {
@@ -221,7 +301,7 @@ struct HomeAlbumsView: View {
                         }
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
-                        if album.isFavorite == true {
+                        if env.isFavorite(album) {
                             Image(systemName: "heart.fill").foregroundStyle(.red).accessibilityLabel("Favorite")
                         }
                         Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
@@ -247,29 +327,52 @@ struct HomeAlbumsView: View {
     }
 
     private func load(refresh: Bool = false) async {
+        if let catalog {
+            await loadPage(catalog, refresh: refresh)
+            return
+        }
         guard !isLoading else { return }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
-            let home = try await env.api.home(
-                recentLimit: section == .latest ? 100 : 1,
-                favoritesLimit: section == .favorites ? 100 : 1,
-                recentlyViewedLimit: section == .lastWatched ? 100 : 1,
-                randomLimit: section == .random ? 100 : 1
-            )
+            let home: HomeResponse
+            if expandFavorites, !refresh, let deferredFavorites {
+                home = deferredFavorites
+            } else {
+                home = try await env.api.home(
+                    recentLimit: section == .latest ? 100 : 1,
+                    favoritesLimit: section == .favorites ? 100 : 1,
+                    recentlyViewedLimit: section == .lastWatched ? 100 : 1,
+                    randomLimit: section == .random ? 100 : 1
+                )
+            }
             var first = section.albums(in: home)
             if section == .random, first.isEmpty {
                 first = try await env.api.randomAlbums(limit: 100)
             }
             try Task.checkCancellation()
+            deferredFavorites = nil
+            if section == .favorites && refresh { env.cacheFavorites(nil) }
             let needsMore = section == .lastWatched
                 ? first.count == 100 && home.stats.albums > first.count
                 : first.count < section.total(in: home)
             if needsMore {
+                if section == .favorites {
+                    if let cached = env.cachedFavorites(first: first, total: home.stats.favoriteAlbums) {
+                        albums = cached
+                        return
+                    }
+                    // Legacy favorites have no cursor. Load artist pages only on demand.
+                    if !expandFavorites && filter == .all && !first.isEmpty {
+                        albums = first
+                        deferredFavorites = home
+                        return
+                    }
+                }
                 // Returning from an album usually only changes the first page.
                 // Reuse the tail instead of requesting every artist again.
-                if !refresh, loadedAll, let previous = albums,
+                if section != .favorites, !refresh, loadedAll, let previous = albums,
                    section == .lastWatched || (previous.count == section.total(in: home)
                     && previous.prefix(first.count).map(\.id) == first.map(\.id)) {
                     let shown = Set(first.map(\.id))
@@ -278,11 +381,14 @@ struct HomeAlbumsView: View {
                 }
                 if albums == nil { albums = first }
                 let authors = home.authors.count < home.stats.authors ? try await env.api.authors() : home.authors
-                let rest = try await section.remainingAlbums(after: first, authors: authors) { [api = env.api] id in
+                let rest = try await section.remainingAlbums(after: first, authors: authors, total: section.total(in: home)) { [api = env.api] id in
                     try await api.author(id: id)
                 }
                 try Task.checkCancellation()
                 albums = first + rest
+                if section == .favorites, albums?.count == home.stats.favoriteAlbums {
+                    env.cacheFavorites(albums)
+                }
             } else {
                 albums = first
             }

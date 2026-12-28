@@ -3,9 +3,21 @@ import SwiftUI
 struct WorkDetailView: View {
     @ObservedObject var env: AppEnvironment
     let workId: Int
+    var summary: WorkSummary? = nil
+
+    private func load() async throws -> WorkDetail {
+        guard let summary, summary.previewThumbUrls != nil, env.api.supports("albums_catalog") else {
+            return try await env.api.work(id: workId)
+        }
+        let characters = try await env.api.characters(workId: workId)
+        return WorkDetail(id: workId, slug: summary.slug, name: summary.name,
+                          altNames: summary.altNames, characterCount: summary.characterCount,
+                          albumCount: summary.albumCount, characters: characters,
+                          previewThumbUrls: summary.previewThumbUrls)
+    }
 
     var body: some View {
-        CatalogDetailPage(env: env, fetch: { try await env.api.work(id: workId) }) { work, width in
+        CatalogDetailPage(env: env, source: .work(workId), fetch: load) { work, width in
             let albums = work.albums ?? []
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -22,7 +34,7 @@ struct WorkDetailView: View {
                 .padding(18)
                 .frame(maxWidth: .infinity, minHeight: min(290, width * 0.55), alignment: .leading)
                 .background {
-                    CoverCollage(seed: work.id, covers: albums.artworkPaths.compactMap { env.api.absoluteURL(for: $0) })
+                    CoverCollage(seed: work.id, covers: (work.previewThumbUrls ?? albums.artworkPaths).compactMap { env.api.absoluteURL(for: $0) })
                         .overlay {
                             LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
                         }
@@ -40,12 +52,12 @@ struct WorkDetailView: View {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(characters) { character in
                                 NavigationLink {
-                                    CharacterDetailView(env: env, characterId: character.id)
+                                    CharacterDetailView(env: env, characterId: character.id, summary: character)
                                 } label: {
                                     VStack(spacing: 7) {
                                         CharacterPortrait(
                                             id: character.id, name: character.name,
-                                            url: env.api.absoluteURL(for: artwork.characters[character.id]),
+                                            url: env.api.absoluteURL(for: character.previewThumbUrls?.first ?? artwork.characters[character.id]),
                                             size: 66
                                         )
                                         Text(character.name)

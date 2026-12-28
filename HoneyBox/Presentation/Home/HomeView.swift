@@ -238,7 +238,7 @@ struct HomeView: View {
                     LazyHStack(spacing: 16) {
                         ForEach(authors) { author in
                             NavigationLink {
-                                AuthorDetailView(env: env, authorId: author.id)
+                                AuthorDetailView(env: env, authorId: author.id, summary: author)
                             } label: {
                                 VStack(spacing: 8) {
                                     RemoteImageView(

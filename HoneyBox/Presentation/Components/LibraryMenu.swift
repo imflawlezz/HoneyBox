@@ -45,7 +45,7 @@ struct LibraryMenu<Choice: LibraryChoice>: View {
 
 struct AlbumFilterToolbar: ToolbarContent {
     @Binding var filter: AlbumFilterOption
-    var albums: [AlbumCard] = []
+    let albums: [AlbumCard]
     var showFavorites = true
 
     var facetYears: [Int]? = nil

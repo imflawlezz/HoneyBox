@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SearchMosaic: View {
-    let env: AppEnvironment
+    @ObservedObject var env: AppEnvironment
     let albums: [AlbumCard]
     let width: CGFloat
 
@@ -62,7 +62,7 @@ struct SearchMosaic: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if album.isFavorite == true {
+                    if env.isFavorite(album) {
                         Image(systemName: "heart.fill")
                             .foregroundStyle(.red)
                             .shadow(color: .black.opacity(0.4), radius: 2)
@@ -77,8 +77,7 @@ struct SearchMosaic: View {
     }
 }
 
-/// Summary endpoints have no cover of their own. Use only albums tagged with
-/// the matching work or character, without requesting a detail page per row.
+/// Fallback for older servers without preview_thumb_urls.
 struct SearchArtwork {
     private(set) var works: [Int: String] = [:]
     private(set) var characters: [Int: String] = [:]

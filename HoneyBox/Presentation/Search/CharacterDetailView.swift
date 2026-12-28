@@ -3,10 +3,19 @@ import SwiftUI
 struct CharacterDetailView: View {
     @ObservedObject var env: AppEnvironment
     let characterId: Int
+    var summary: CharacterSummary? = nil
+
+    private var initial: CharacterDetail? {
+        guard let summary, summary.work != nil, summary.previewThumbUrls != nil,
+              env.api.supports("albums_catalog") else { return nil }
+        return CharacterDetail(id: summary.id, slug: summary.slug, name: summary.name,
+                               altNames: summary.altNames, work: summary.work, albumCount: summary.albumCount,
+                               previewThumbUrls: summary.previewThumbUrls)
+    }
 
     var body: some View {
-        CatalogDetailPage(env: env, fetch: { try await env.api.character(id: characterId) }) { character, width in
-            let url = env.api.absoluteURL(for: character.albums?.artworkPaths.first)
+        CatalogDetailPage(env: env, source: .character(characterId), initial: initial, fetch: { try await env.api.character(id: characterId) }) { character, width in
+            let url = env.api.absoluteURL(for: character.previewThumbUrls?.first ?? character.albums?.artworkPaths.first)
             let portraitWidth = min(158, width * 0.29)
             HStack(spacing: 16) {
                 CharacterPortrait(id: character.id, name: character.name, url: url, size: portraitWidth, poster: true)

@@ -3,10 +3,12 @@ import SwiftUI
 struct AuthorDetailView: View {
     @ObservedObject var env: AppEnvironment
     let authorId: Int
+    var summary: AuthorSummary? = nil
 
+    @State private var pages = AlbumPages()
     @State private var detail: AuthorDetail?
     @State private var errorMessage: String?
-    @State private var isLoading = false
+    @State private var retry = 0
     @State private var filterOption: AlbumFilterOption = .all
     @State private var nameVisible = true
 
@@ -18,8 +20,9 @@ struct AuthorDetailView: View {
                         header(detail, width: geo.size.width)
                         AlbumBrowserSection(
                             env: env, albums: detail.albums, width: geo.size.width,
-                            filter: filterOption, showsArtist: false
+                            filter: filterOption, source: .author(authorId), pages: pages, showsArtist: false
                         )
+                        .id(ObjectIdentifier(pages))
                     }
                 }
                 .padding(.top, 8)
@@ -31,20 +34,23 @@ struct AuthorDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ConnectionToolbar(connection: env.connection)
-            AlbumFilterToolbar(filter: $filterOption)
+            AlbumFilterToolbar(filter: $filterOption, albums: detail?.albums ?? [], facetYears: pages.years)
         }
-        .task(id: env.connection.state.isConfirmedOffline) {
+        .task(id: "\(retry)|\(env.connection.state.isConfirmedOffline)") {
             guard !env.connection.state.isConfirmedOffline else { return }
             if detail == nil { await load() }
         }
-        .refreshable { await load() }
+        .refreshable {
+            await load(refresh: true)
+            pages = AlbumPages()
+        }
         .overlay {
-            if isLoading && detail == nil {
-                ProgressView()
+            if detail == nil {
+                DetailPlaceholder(offline: env.connection.state.isConfirmedOffline, error: errorMessage) { retry += 1 }
             }
         }
         .alert("Error", isPresented: Binding(
-            get: { errorMessage != nil },
+            get: { detail != nil && errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
             Button("OK", role: .cancel) {}
@@ -57,7 +63,7 @@ struct AuthorDetailView: View {
         VStack(spacing: 10) {
             CoverCollage(
                 seed: artist.id,
-                covers: artist.albums.artworkPaths.compactMap { env.api.absoluteURL(for: $0) }
+                covers: (artist.previewThumbUrls ?? artist.albums.artworkPaths).compactMap { env.api.absoluteURL(for: $0) }
             )
             .frame(height: min(216, width * 0.43))
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -127,12 +133,13 @@ struct AuthorDetailView: View {
         .honeyGlass(linked ? .interactive : .regular)
     }
 
-    private func load() async {
+    private func load(refresh: Bool = false) async {
         guard authorId > 0 else { return }
-        isLoading = true
-        defer { isLoading = false }
+        errorMessage = nil
         do {
-            detail = try await env.api.author(id: authorId)
+            let updated = try await env.api.artistHeader(id: authorId, summary: summary, refresh: refresh)
+            try Task.checkCancellation()
+            detail = updated
         } catch {
             if TaskCancellation.isCancellation(error) { return }
             errorMessage = error.localizedDescription
