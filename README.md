@@ -5,23 +5,25 @@ HoneyBox is a native iPhone and iPad client for browsing a personal media librar
 **This repository ships the iOS client only.** No server or server installer is provided. You can implement the [HoneyBase HTTP API](docs/API.md) in any language, using any storage backend. The [OpenAPI schema](docs/openapi.json) defines the endpoints and response formats.
 
 <p align="center">
-  <img src="docs/screenshots/home.jpg" width="32%" alt="Home with artists, new albums and viewing history">
-  <img src="docs/screenshots/feed.jpg" width="32%" alt="Feed showing A Dreamer’s Lake by David Revoy">
-  <img src="docs/screenshots/album.jpg" width="32%" alt="Album with Tyson Tan’s Kiki splash art for Krita">
+  <img src="docs/screenshots/home.webp" width="32%" alt="Home with artist shortcuts, new albums and viewing history">
+  <img src="docs/screenshots/search.webp" width="32%" alt="Search with featured artwork and filters for artists, works and characters">
+  <img src="docs/screenshots/artists.webp" width="32%" alt="Artists with previews of their illustrations">
 </p>
 
 <details>
-<summary>Explore more screens</summary>
+<summary>Characters, albums and playback</summary>
 
 <p align="center">
-  <img src="docs/screenshots/artist.jpg" width="32%" alt="David Revoy’s artist page with album covers">
-  <img src="docs/screenshots/viewer.jpg" width="32%" alt="Full-screen viewer showing Pepper">
-  <img src="docs/screenshots/search.jpg" width="32%" alt="Search by artist, work or character">
+  <img src="docs/screenshots/character.webp" width="32%" alt="Wikipe-tan illustrations by three artists">
+  <img src="docs/screenshots/feed.webp" width="32%" alt="Feed showing Hanafuda by らいみぃ">
+  <img src="docs/screenshots/album.webp" width="32%" alt="Wikipedia 25 album by danierun">
 </p>
+
+[Open the full-screen viewer screenshot](docs/screenshots/viewer.webp)
 
 </details>
 
-Artwork by **David Revoy** and **Tyson Tan**. Albums, favorites and counts are from a demo library. [Artwork credits and licenses](docs/screenshots/README.md)
+The demo library features color illustrations by six artists. [Artwork credits and licenses](docs/screenshots/README.md)
 
 ## Get started
 
