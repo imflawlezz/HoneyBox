@@ -1,444 +1,377 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
-struct SettingsView: View {
-    @ObservedObject var env: HoneyBoxEnvironment
-    @EnvironmentObject private var lock: AppLockManager
-    @State private var showZipImporter = false
-    @State private var showZipExportSheet = false
-    @State private var zipRestorePick: ZipRestorePick?
-    @State private var message: String?
-    @State private var showMessageAlert = false
-    @State private var storageStats: LibraryStorageStats?
-    @AppStorage("immersiveSlideshowIntervalSeconds") private var immersiveSlideshowIntervalSeconds: Double = 2.5
+struct SettingsSection: View {
+    @ObservedObject var env: AppEnvironment
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showAdmin = false
+    private let adminColor: Color = .red
 
-    private var libraryBusy: Bool {
-        zipRestorePick != nil || showZipExportSheet
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Settings")
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, 3)
+
+            group {
+                row("Viewer", "rectangle.inset.filled", .indigo) {
+                    ViewerSettings()
+                }
+                Divider().padding(.leading, 62)
+                row("Feed", "play.square.stack.fill", .orange) {
+                    FeedSettings()
+                }
+                Divider().padding(.leading, 62)
+                row("Library", "square.grid.2x2.fill", .teal) {
+                    LibrarySettings()
+                }
+            }
+
+            group {
+                row("Servers", "server.rack", .blue) {
+                    ServerSetupView(env: env)
+                }
+                Divider().padding(.leading, 62)
+                row("Media Cache", "internaldrive.fill", .purple) {
+                    CacheSettings(env: env)
+                }
+                Divider().padding(.leading, 62)
+                row("About", "info.circle.fill", .pink, titleMode: .inline) {
+                    AboutSettings(connection: env.connection)
+                }
+            }
+
+            group {
+                rowLabel("Admin Mode", "lock.shield.fill", adminColor, isOn: $env.adminEnabled)
+                if env.adminEnabled {
+                    VStack(spacing: 0) {
+                        Divider().padding(.leading, 62)
+                        Button { showAdmin = true } label: {
+                            rowLabel("Admin", "wrench.and.screwdriver.fill", adminColor)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .transition(.opacity.combined(with: .offset(y: -6)))
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: env.adminEnabled)
+        }
+        .fullScreenCover(isPresented: $showAdmin) {
+            if env.adminEnabled { AdminView(env: env) }
+        }
+        .onChange(of: env.adminEnabled) { if !env.adminEnabled { showAdmin = false } }
     }
+
+    private func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0, content: content)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+            .clipShape(.rect(cornerRadius: 22))
+    }
+
+    private func row<Destination: View>(
+        _ title: String, _ symbol: String, _ color: Color,
+        titleMode: NavigationBarItem.TitleDisplayMode = .large,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink {
+            destination()
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(titleMode)
+                .toolbar { ConnectionToolbar(connection: env.connection) }
+        } label: {
+            rowLabel(title, symbol, color)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func rowLabel(
+        _ title: String, _ symbol: String, _ color: Color, isOn: Binding<Bool>? = nil
+    ) -> some View {
+        let label = HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(color.gradient, in: .rect(cornerRadius: 10))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(.body, design: .rounded, weight: .medium))
+                .multilineTextAlignment(.leading)
+        }
+        return Group {
+            if let isOn {
+                Toggle(isOn: isOn) { label }
+                    .tint(color)
+            } else {
+                HStack(spacing: 12) {
+                    label
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward").font(.caption.bold()).foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ViewerSettings: View {
+    @AppStorage(AppPreferences.viewerLoop) private var loop = false
+    @AppStorage(AppPreferences.nextEdge) private var nextEdge: NextEdge = .right
+    @AppStorage(AppPreferences.fillScreen) private var fillScreen = false
+    @AppStorage(AppPreferences.keepAwake) private var keepAwake = true
+    @AppStorage(AppPreferences.viewerMuted) private var muted = false
 
     var body: some View {
         Form {
-            Section("Security") {
-                Toggle("Require Face ID / Passcode", isOn: $lock.appLockEnabled)
-                    .onChange(of: lock.appLockEnabled) { _, on in
-                        if on {
-                            Task { await lock.authenticate() }
-                        } else {
-                            lock.noteLockDisabled()
-                        }
+            Section("Tap to Advance") {
+                ChoiceRow(values: NextEdge.allCases, selection: $nextEdge, color: .indigo) { edge, selected in
+                    let tint: Color = selected ? .indigo : .secondary
+                    VStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(tint.opacity(0.16))
+                            .overlay {
+                                if edge == .off {
+                                    Image(systemName: "minus").foregroundStyle(tint)
+                                } else {
+                                    Image(systemName: edge == .left ? "chevron.left" : "chevron.right")
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(.white)
+                                        .frame(width: 15, height: 39)
+                                        .background(tint.gradient, in: .rect(cornerRadius: 5))
+                                        .frame(maxWidth: .infinity, alignment: edge == .left ? .leading : .trailing)
+                                        .padding(3)
+                                }
+                            }
+                            .frame(width: 36, height: 45)
+                            .environment(\.layoutDirection, .leftToRight)
+                            .accessibilityHidden(true)
+                        Text(edge == .off ? "Off" : (edge == .left ? "Left" : "Right"))
                     }
-            }
-
-            Section("Playback") {
-                Stepper(
-                    value: $immersiveSlideshowIntervalSeconds,
-                    in: 0.5...30,
-                    step: 0.5
-                ) {
-                    LabeledContent("Slideshow interval") {
-                        Text("\(immersiveSlideshowIntervalSeconds, specifier: "%.1f")s")
-                            .foregroundStyle(.secondary)
-                    }
+                    .padding(.vertical, 12)
                 }
             }
 
             Section {
-                if let storageStats {
-                    LabeledContent("Gallery items") {
-                        Text("\(storageStats.imageFileCount)")
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    LabeledContent("Library size") {
-                        Text(LibraryStorageInspector.formattedByteCount(storageStats.totalByteCount))
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    HStack {
-                        Text("Calculating storage…")
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        ProgressView()
-                    }
-                }
-
-                if let lastBackup = LibraryBackupPreferences.lastBackupDate {
-                    LabeledContent("Last backup") {
-                        Text(LibraryBackupPreferences.formattedLastBackup(lastBackup))
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    LabeledContent("Last backup") {
-                        Text("Never")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                if LibraryBackupPreferences.shouldShowBackupReminder(
-                    hasLibraryContent: (storageStats?.imageFileCount ?? 0) > 0
-                ) {
-                    let days = LibraryBackupPreferences.daysSinceLastBackup()
-                    if let days {
-                        Label(
-                            "Last backup was \(days) day\(days == 1 ? "" : "s") ago. Export a .zip to keep your library safe.",
-                            systemImage: "exclamationmark.triangle.fill"
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                    } else {
-                        Label(
-                            "You haven't backed up yet. Export a .zip to keep your library safe.",
-                            systemImage: "exclamationmark.triangle.fill"
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                    }
-                }
-
-                Button {
-                    showZipImporter = true
-                } label: {
-                    Label("Restore from .zip", systemImage: "arrow.up.page.on.clipboard")
-                }
-                .disabled(libraryBusy)
-
-                Button {
-                    showZipExportSheet = true
-                } label: {
-                    Label("Export .zip", systemImage: "zipper.page")
-                }
-                .disabled(libraryBusy)
-            } header: {
-                Text("Storage")
-            }
-
-        }
-        .navigationTitle("Settings")
-        .task(id: env.librarySnapshot.authors.count) {
-            await refreshStorageStats()
-        }
-        .fileImporter(
-            isPresented: $showZipImporter,
-            allowedContentTypes: [UTType.zip],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                zipRestorePick = ZipRestorePick(url: url)
-            case .failure(let error):
-                message = error.localizedDescription
+                Toggle("Loop Album", systemImage: "repeat", isOn: $loop)
+                Toggle("Fill Screen on Open", systemImage: "arrow.up.left.and.arrow.down.right", isOn: $fillScreen)
+                Toggle("Keep Screen Awake", systemImage: "sun.max.fill", isOn: $keepAwake)
+                Toggle("Start Videos Muted", systemImage: "speaker.slash.fill", isOn: $muted)
             }
         }
-        .sheet(item: $zipRestorePick) { pick in
-            ZipRestoreProgressSheet(
-                env: env,
-                url: pick.url,
-                onFinished: { result in
-                    zipRestorePick = nil
-                    switch result {
-                    case .success(let msg):
-                        message = msg
-                        Task { await refreshStorageStats() }
-                    case .failure(let err):
-                        message = err.localizedDescription
-                    }
-                }
-            )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showZipExportSheet) {
-            ZipExportProgressSheet(env: env, isPresented: $showZipExportSheet)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .alert("Backup", isPresented: $showMessageAlert) {
-            Button("OK", role: .cancel) { message = nil }
-        } message: {
-            Text(message ?? "")
-        }
-        .onChange(of: message) { _, newVal in
-            if newVal != nil { showMessageAlert = true }
-        }
-        .onChange(of: showMessageAlert) { _, shown in
-            if !shown { message = nil }
-        }
-        .onChange(of: showZipExportSheet) { _, isOpen in
-            if !isOpen { Task { await refreshStorageStats() } }
-        }
-    }
-
-    private func refreshStorageStats() async {
-        let root = env.libraryRootURL
-        let stats = await Task.detached(priority: .utility) {
-            LibraryStorageInspector.inspect(root: root)
-        }.value
-        storageStats = stats
+        .tint(.indigo)
     }
 }
 
-private struct SimpleRestoreError: LocalizedError {
-    var errorDescription: String? { message }
-    let message: String
-    init(_ message: String) { self.message = message }
-}
-
-private struct ZipRestorePick: Identifiable, Hashable {
-    let id = UUID()
-    let url: URL
-
-    static func == (lhs: ZipRestorePick, rhs: ZipRestorePick) -> Bool {
-        lhs.id == rhs.id
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-    }
-}
-
-private struct ZipRestoreProgressSheet: View {
-    @ObservedObject var env: HoneyBoxEnvironment
-    let url: URL
-    let onFinished: (Result<String, Error>) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var phase: ZipRestorePhase = .extracting
-    @State private var done = 0
-    @State private var total = 1
-    @State private var currentLabel = ""
-    @State private var successMessage: String?
-    @State private var errorText: String?
+private struct FeedSettings: View {
+    @AppStorage(AppPreferences.feedLoop) private var loop = false
+    @AppStorage(AppPreferences.feedMuted) private var muted = true
+    @AppStorage(AppPreferences.feedAhead) private var postsAhead = FeedPrefetcher.postsAhead
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 28) {
-                if let errorText {
-                    ContentUnavailableView(
-                        "Restore failed",
-                        systemImage: "exclamationmark.triangle.fill",
-                        description: Text(errorText)
-                    )
-                    .symbolRenderingMode(.multicolor)
-                } else if let successMessage {
-                    VStack(spacing: 20) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 52))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.green, .primary.opacity(0.15))
-                        Text("Library restored")
-                            .font(.title2.weight(.semibold))
-                        Text(successMessage)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.horizontal, 8)
-                } else {
-                    VStack(spacing: 18) {
-                        ZStack {
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                                .frame(width: 88, height: 88)
-                            Image(systemName: "arrow.up.page.on.clipboard")
-                                .font(.system(size: 36, weight: .medium))
-                                .foregroundStyle(.secondary)
+        Form {
+            Section("Preload") {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(alignment: .center, spacing: 5) {
+                        ForEach(0..<8, id: \.self) { position in
+                            RoundedRectangle(cornerRadius: 7)
+                                .fill(position < postsAhead ? Color.orange.gradient : Color.secondary.opacity(0.12).gradient)
+                                .frame(maxWidth: 42, minHeight: 50)
+                                .overlay {
+                                    if position == 0 { Image(systemName: "play.fill").foregroundStyle(.white) }
+                                }
                         }
-                        Text(titleForPhase)
-                            .font(.title2.weight(.semibold))
-                        ProgressView(value: Double(done), total: Double(max(total, 1))) {
-                            Text("\(done) / \(total)")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        .progressViewStyle(.linear)
-                        .tint(.accentColor)
-                        Text(currentLabel)
-                            .font(.footnote)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity)
+                    .animation(.snappy(duration: 0.2), value: postsAhead)
+                    .accessibilityHidden(true)
+                    Picker("Preload", selection: $postsAhead) {
+                        Text("1 post").tag(1)
+                        ForEach([3, 5, 8], id: \.self) { Text("\($0) posts").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                Spacer(minLength: 0)
+                .padding(.vertical, 6)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("Restore")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if successMessage != nil || errorText != nil {
-                        Button("Done") {
-                            if let successMessage {
-                                onFinished(.success(successMessage))
-                            } else if let errorText {
-                                onFinished(.failure(SimpleRestoreError(errorText)))
+
+            Section {
+                Toggle("Loop Album", systemImage: "repeat", isOn: $loop)
+                Toggle("Start Videos Muted", systemImage: "speaker.slash.fill", isOn: $muted)
+            }
+        }
+        .tint(.orange)
+    }
+}
+
+private struct LibrarySettings: View {
+    @AppStorage(AppPreferences.artistSort) private var artistSort: AuthorSortOption = .name
+    @AppStorage(AppPreferences.albumSort) private var albumSort: AlbumSortOption = .newest
+    @AppStorage(AppPreferences.listMode) private var listMode = false
+
+    var body: some View {
+        Form {
+            Section("Collection Layout") {
+                ChoiceRow(values: [false, true], selection: $listMode, color: .teal) { list, selected in
+                    HStack(spacing: 8) {
+                        Image(systemName: list ? "list.bullet" : "square.grid.2x2.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(selected ? Color.teal : .secondary)
+                            .accessibilityHidden(true)
+                        Text(list ? "List" : "Grid")
+                    }
+                }
+            }
+            Section("Sort By") {
+                sortPicker("Artists", symbol: "person.2.fill", selection: $artistSort)
+                sortPicker("Albums", symbol: "rectangle.stack.fill", selection: $albumSort)
+            }
+        }
+    }
+
+    private func sortPicker<Choice: LibraryChoice>(
+        _ title: String, symbol: String, selection: Binding<Choice>
+    ) -> some View {
+        Picker(selection: selection) {
+            ForEach(Array(Choice.allCases)) { option in
+                Text(option.title).tag(option)
+            }
+        } label: {
+            Label { Text(title) } icon: { Image(systemName: symbol).foregroundStyle(.teal) }
+        }
+        .pickerStyle(.menu)
+        .tint(.secondary)
+    }
+}
+
+private struct ChoiceRow<Value: Hashable, Content: View>: View {
+    let values: [Value]
+    @Binding var selection: Value
+    let color: Color
+    @ViewBuilder var label: (Value, Bool) -> Content
+    @Namespace private var highlight
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        layout {
+            ForEach(values, id: \.self) { value in
+                let selected = selection == value
+                Button {
+                    selection = value
+                } label: {
+                    label(value, selected)
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                        .foregroundStyle(selected ? Color.primary : .secondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .fill(color.opacity(0.2))
+                                    .matchedGeometryEffect(id: "selection", in: highlight)
                             }
-                            dismiss()
                         }
-                        .fontWeight(.semibold)
-                    }
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            .interactiveDismissDisabled(successMessage == nil && errorText == nil)
         }
-        .task {
-            await runRestore()
-        }
-    }
-
-    private var titleForPhase: String {
-        switch phase {
-        case .extracting: "Extracting backup"
-        case .installing: "Installing library"
-        case .finalizing: "Finishing up"
-        }
-    }
-
-    private func runRestore() async {
-        let started = url.startAccessingSecurityScopedResource()
-        defer { if started { url.stopAccessingSecurityScopedResource() } }
-        do {
-            try await env.restoreLibrary(from: url) { p, d, t, label in
-                phase = p
-                done = d
-                total = t
-                currentLabel = label
-            }
-            successMessage = "Your library was replaced with the backup contents."
-        } catch {
-            errorText = error.localizedDescription
-        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: selection)
+        .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
     }
 }
 
-private struct ZipExportProgressSheet: View {
-    @ObservedObject var env: HoneyBoxEnvironment
-    @Binding var isPresented: Bool
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var done = 0
-    @State private var total = 1
-    @State private var currentLabel = "Preparing…"
-    @State private var finishedURL: URL?
-    @State private var errorText: String?
-    @State private var tempExportZipURL: URL?
+struct SettingsAction: View {
+    let title: String
+    let symbol: String
+    var role: ButtonRole? = nil
+    var busy = false
+    let action: () -> Void
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 28) {
-                if let errorText {
-                    ContentUnavailableView(
-                        "Export failed",
-                        systemImage: "exclamationmark.triangle.fill",
-                        description: Text(errorText)
-                    )
-                    .symbolRenderingMode(.multicolor)
-                } else if let url = finishedURL {
-                    VStack(spacing: 20) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 52))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.green, .primary.opacity(0.15))
-                        Text("Backup ready")
-                            .font(.title2.weight(.semibold))
-                        ShareLink(
-                            item: url,
-                            preview: SharePreview("HoneyBox backup", image: Image(systemName: "doc.zipper"))
-                        ) {
-                            Label("Share .zip", systemImage: "square.and.arrow.up")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                    }
-                    .padding(.horizontal, 8)
-                } else {
-                    VStack(spacing: 18) {
-                        ZStack {
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                                .frame(width: 88, height: 88)
-                            Image(systemName: "doc.zipper")
-                                .font(.system(size: 36, weight: .medium))
-                                .foregroundStyle(.secondary)
-                        }
-                        Text("Creating backup")
-                            .font(.title2.weight(.semibold))
-                        ProgressView(value: Double(done), total: Double(max(total, 1))) {
-                            Text("\(done) / \(total) files")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        .progressViewStyle(.linear)
-                        .tint(.accentColor)
-                        Text(currentLabel)
-                            .font(.footnote)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .padding(.horizontal, 12)
-                }
-                Spacer(minLength: 0)
+        let color: Color = role == .destructive ? .red : .blue
+        Button(role: role, action: action) {
+            HStack(spacing: 8) {
+                if busy { ProgressView() }
+                else { Image(systemName: symbol).accessibilityHidden(true) }
+                Text(title)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("Export")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if finishedURL != nil || errorText != nil {
-                        Button("Done") {
-                            removeTemporaryExportFile()
-                            finishedURL = nil
-                            dismiss()
-                            isPresented = false
-                        }
-                        .fontWeight(.semibold)
+            .font(.system(.body, design: .rounded, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(maxWidth: .infinity, minHeight: 24)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .tint(color.opacity(0.14))
+        .disabled(busy)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 5, leading: 4, bottom: 5, trailing: 4))
+    }
+}
+
+private struct CacheSettings: View {
+    @ObservedObject var env: AppEnvironment
+    @State private var usage: Int64?
+    @State private var isClearing = false
+    @State private var confirmClear = false
+    private var limit: Int64 { env.urlStore.diskCacheLimitBytes }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 18) {
+                    ZStack {
+                        Circle().stroke(.purple.opacity(0.12), lineWidth: 7)
+                        Circle()
+                            .trim(from: 0, to: min(1, CGFloat(usage ?? 0) / CGFloat(max(1, limit))))
+                            .stroke(.purple.gradient, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(.easeInOut, value: usage)
+                        Image(systemName: "internaldrive.fill").font(.title2).foregroundStyle(.purple)
+                    }
+                    .frame(width: 62, height: 62)
+                    .accessibilityHidden(true)
+                    let size = usage.map { $0 == 0 ? "0 KB" : ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "—"
+                    Text(size)
+                        .font(.system(.title, design: .rounded, weight: .bold))
+                        .contentTransition(.numericText())
+                        .accessibilityLabel("Cache used")
+                        .accessibilityValue(size)
+                }
+                .padding(.vertical, 12)
+                Picker("Cache Limit", selection: Binding(
+                    get: { limit }, set: { env.urlStore.setDiskCacheLimitBytes($0) }
+                )) {
+                    ForEach(ServerURLStore.diskCacheLimitChoices, id: \.bytes) { choice in
+                        Text(choice.label).tag(choice.bytes)
                     }
                 }
+                .pickerStyle(.menu)
+                .tint(.primary)
             }
-            .interactiveDismissDisabled(finishedURL == nil && errorText == nil)
-        }
-        .task {
-            await runExport()
-        }
-        .onDisappear {
-            removeTemporaryExportFile()
-        }
-    }
 
-    private func removeTemporaryExportFile() {
-        guard let url = tempExportZipURL else { return }
-        try? FileManager.default.removeItem(at: url)
-        tempExportZipURL = nil
-    }
-
-    private func runExport() async {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("HoneyBox-backup-\(Int(Date().timeIntervalSince1970)).zip")
-        do {
-            try await env.exportLibrary(to: url) { completed, fileTotal, path in
-                done = completed
-                total = fileTotal
-                currentLabel = path.isEmpty ? "Compressing…" : path
+            SettingsAction(title: "Clear Cache", symbol: "trash", role: .destructive, busy: isClearing) {
+                confirmClear = true
             }
-            finishedURL = url
-            tempExportZipURL = url
-            LibraryBackupPreferences.recordBackupCompleted()
-        } catch {
-            errorText = error.localizedDescription
-            try? FileManager.default.removeItem(at: url)
+            .confirmationDialog("Clear cached media?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear Cache", role: .destructive) {
+                    Task {
+                        isClearing = true
+                        await env.mediaCache.clearAll()
+                        usage = await env.mediaCache.diskUsageBytes()
+                        isClearing = false
+                    }
+                }
+            } message: { Text("Originals stay on your server.") }
+        }
+        .task { usage = await env.mediaCache.diskUsageBytes() }
+        .onChange(of: limit) { _, bytes in
+            Task {
+                await env.mediaCache.setDiskLimitBytes(bytes)
+                usage = await env.mediaCache.diskUsageBytes()
+            }
         }
     }
 }
