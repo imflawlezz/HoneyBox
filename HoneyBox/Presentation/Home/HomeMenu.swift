@@ -20,12 +20,7 @@ struct HomeMenu: View {
                     collection(.random)
                 }
 
-                NavigationLink {
-                    SettingsView(env: env)
-                } label: {
-                    PreferenceLabel(title: "Settings", icon: "slider.horizontal.3", color: .indigo)
-                }
-                .buttonStyle(.plain)
+                SettingsSection(env: env)
             }
             .padding(16)
             .frame(maxWidth: 850)
