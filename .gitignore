@@ -1,0 +1,23 @@
+# Xcode and macOS
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.xcarchive/
+*.xcresult/
+*.ipa
+*.dSYM/
+
+# Local signing, credentials and runtime data
+Config/Local.xcconfig
+.env
+.env.*
+!.env.example
+*.mobileprovision
+*.p12
+*.p8
+*.pem
+*.key
+*.sqlite*
+*.db

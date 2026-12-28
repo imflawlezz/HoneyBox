@@ -1,0 +1,2 @@
+// Device builds can set DEVELOPMENT_TEAM in this untracked file.
+#include? "Local.xcconfig"
