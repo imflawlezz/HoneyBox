@@ -141,7 +141,7 @@ struct MediaViewerView: View {
                     .lineLimit(1)
                     .padding(.horizontal, landscape ? 12 : 15)
                     .frame(height: landscape ? 30 : 36)
-                    .honeyGlass()
+                    .glassEffect(.regular, in: .capsule)
             }
             .buttonStyle(.plain)
             .disabled(album.mediaItems.count < 2)
@@ -201,11 +201,11 @@ struct MediaViewerView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.white)
             .padding(.horizontal, 6)
-            .honeyGlass()
+            .glassEffect(.regular, in: .capsule)
         } else if let player {
             VideoTimeline(player: player, paused: $paused)
                 .id(ObjectIdentifier(player))
-                .honeyGlass()
+                .glassEffect(.regular, in: .capsule)
         }
     }
 

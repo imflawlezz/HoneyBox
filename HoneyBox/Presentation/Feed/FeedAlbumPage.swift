@@ -211,7 +211,7 @@ struct FeedAlbumPage: View {
             .padding(.trailing, 10)
             .padding(.vertical, 4)
             .background(Capsule().fill(.black.opacity(0.5)))
-            .honeyGlass(.regular, in: .capsule)
+            .glassEffect(.regular, in: .capsule)
             .contentShape(.interaction, Rectangle().inset(by: -7))
         }
         .buttonStyle(.plain)
@@ -265,7 +265,7 @@ struct FeedAlbumPage: View {
                 .foregroundStyle(tint)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(.black.opacity(0.5)))
-                .honeyGlass(.interactive, in: .circle)
+                .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.plain)
     }

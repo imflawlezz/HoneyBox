@@ -155,7 +155,7 @@ struct AuthorDetailView: View {
         .lineLimit(1)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .honeyGlass(linked ? .interactive : .regular)
+        .glassEffect(linked ? .regular.interactive() : .regular, in: .capsule)
     }
 
     private func load(refresh: Bool = false) async {

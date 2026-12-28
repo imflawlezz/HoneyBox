@@ -35,7 +35,7 @@ struct CharacterDetailView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 9)
-                            .honeyGlass(.interactive)
+                            .glassEffect(.regular.interactive(), in: .capsule)
                             .environment(\.colorScheme, .dark)
                         }
                         .buttonStyle(.plain)

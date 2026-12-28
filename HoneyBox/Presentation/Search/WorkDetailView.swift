@@ -26,7 +26,7 @@ struct WorkDetailView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .honeyGlass()
+                        .glassEffect(.regular, in: .capsule)
                         .environment(\.colorScheme, .dark)
                     Spacer(minLength: 50)
                     CatalogTitle(name: work.name, aliases: work.altNames)
